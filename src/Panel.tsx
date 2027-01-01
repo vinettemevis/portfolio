@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { motion } from "framer-motion";
-import { DOTS, EMAIL, JOBS, LINKEDIN, PROJECTS, QUOTE, RESUME, SKILLS, STORY, TRUE_THINGS, plain, type Job } from "@/data";
+import { CHAPTERS, DOTS, EMAIL, JOBS, LINKEDIN, PROJECTS, QUOTE, RESUME, SKILLS, STORY, TRUE_THINGS, plain, type Job } from "@/data";
 import type { View } from "@/views";
 import { EASE, cn } from "@/lib/utils";
 
@@ -309,17 +309,27 @@ function content({ view: { page, item }, hint, onHint, wide, met }: Props) {
         </div>
       );
     }
-    case "story":
+    case "story": {
+      const chapter = CHAPTERS.find((c) => c.id === hint);
       return (
         <>
           <Title>I like the unglamorous half of the job.</Title>
+          <div className="min-[900px]:min-h-[168px]">
+            <Told by={hint}>
+              {chapter ? <><Strong>{chapter.name}</Strong><p>{chapter.text}</p></> : wide ? (
+                <p>{STORY[0].split(". ")[0]}. Start at the bottom of the ribbon, in 2017.</p>
+              ) : (
+                <p>{STORY[0]}</p>
+              )}
+            </Told>
+          </div>
           <Body>
-            <p>{STORY[0]}</p>
             <p className="font-semibold text-ink">&ldquo;{QUOTE}&rdquo;</p>
-            <p>The same ribbon, taken the long way round: 2017 at the bottom, this week at the top.</p>
+            <p><Strong href="#contact">{TRUE_THINGS[3]}</Strong></p>
           </Body>
         </>
       );
+    }
     case "contact":
       return (
         <>

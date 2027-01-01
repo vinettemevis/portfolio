@@ -1,4 +1,4 @@
-import { DOTS, JOBS, PROJECTS, SKILLS } from "@/data";
+import { CHAPTERS, DOTS, JOBS, PROJECTS, SKILLS } from "@/data";
 import { href, rgb, showing, theme, type Theme, type View } from "@/views";
 
 const N = DOTS.length;
@@ -14,7 +14,7 @@ export type Label = {
   y: number;
   side?: "left" | "right"; // text beside x, instead of centred on it
   hit?: Rect; // the picture this names, which is clickable too
-  pill?: boolean;
+  clip?: string; // the part of `hit` that counts, as an SVG path
 };
 export type Layout = {
   spots: Float32Array; // x, y, size, r, g, b, a per dot: where each one should end up
@@ -584,21 +584,36 @@ export function arrange(view: View, w: number, h: number, hint: string | null): 
     });
     const wide = Math.min(box.w, box.h) * 0.17;
     const white = [1, 1, 1];
-    flow = (i, t) => {
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const starts = CHAPTERS.map((c) => DOTS.findIndex((d) => d.job === c.from));
+    const ends = [...starts.slice(1), N];
+    const light = lights(CHAPTERS.map((c) => c.id), still);
+    flow = (i, t, _, __, hint) => {
+      light.follow(t, hint);
+      const c = i < ends[0] ? 0 : i < ends[1] ? 1 : 2;
+      const u = (i - starts[c]) / (ends[c] - starts[c]);
+      const [glow, crest] = light.on(c, u);
       const n = Math.floor(i / 40);
-      const row = rows[n];
+      // pointed at, a dot slides up and down the ribbon, never off it
+      const slid = Math.min(weeks - 1.001, Math.max(0, n + glow * 2.5 * light.drift(i, t) * Math.sin(Math.PI * u)));
+      const [a, b] = [rows[Math.floor(slid)], rows[Math.floor(slid) + 1]];
       const sway = Math.sin(n * 0.045 - t * 0.6);
       const off = ((i % 40) / 39 - 0.5) * wide * (0.82 + 0.18 * sway) + Math.sin(n * 0.03 + t * 0.4) * wide * 0.07;
       const shine = 0.5 + 0.5 * Math.sin(n * 0.045 - t * 0.6 + (i % 40) * 0.05);
-      put(i, row.x, row.y + off, // always upright, so bends fold like ribbon
-         narrow ? 1.7 : Math.max(2.6, w / 500), mix(colors[DOTS[i].job], white, shine ** 2 * 0.4));
+      put(i, a.x + (b.x - a.x) * (slid % 1), a.y + (b.y - a.y) * (slid % 1) + off, // always upright, so bends fold like ribbon
+         (narrow ? 1.7 : Math.max(2.6, w / 500)) * (1 + glow * 0.15), mix(colors[DOTS[i].job], white, shine ** 2 * 0.4 * (1 - glow * 0.5) + crest * 0.35), light.rest(glow));
     };
-    let start = 0;
-    JOBS.forEach((j, k) => {
-      const count = DOTS.filter((d) => d.job === k).length;
-      const { x, y } = rows[Math.floor((start + count / 2) / 40)];
-      labels.push({ key: j.id, text: j.org, href: href({ page: "experience", item: j.id }), x, y, pill: true });
-      start += count;
+    // Each name sits just above its own stretch, in the open side of a bend.
+    CHAPTERS.forEach((c, k) => {
+      const { x, y } = road([0.045, 0.38, 0.8][k]);
+      // The pointing area follows the bends, with room above for the name.
+      const own = rows.slice(Math.floor(starts[k] / 40), Math.ceil(ends[k] / 40)).filter((_, n, all) => n % 5 === 0 || n === all.length - 1);
+      const clip = own.slice(1).map((b, n) => {
+        const a = own[n];
+        const top = Math.min(a.y, b.y) - box.y - wide / 2 - (narrow ? 36 : 90);
+        return `M${Math.min(a.x, b.x) - box.x} ${top}h${Math.abs(a.x - b.x) + 1}V${Math.max(a.y, b.y) - box.y + wide / 2}h${-Math.abs(a.x - b.x) - 1}z`;
+      }).join("");
+      labels.push({ key: c.id, text: c.name, sub: narrow ? undefined : c.years, href: c.href, x, y: y - wide / 2 - (narrow ? 14 : 34), hit: box, clip });
     });
   } else if (page === "contact") {
     picture("hi", box, everyone);
@@ -638,6 +653,6 @@ export function arrange(view: View, w: number, h: number, hint: string | null): 
       spots[i * 7 + 1] = y + v * size;
     };
   }
-  // a project is one job's work, so its dots don't name other hours
-  return { spots, labels, balls, flow, calm: page === "work" };
+  // these say what their dots are, so single dots needn't
+  return { spots, labels, balls, flow, calm: page === "work" || page === "story" };
 }

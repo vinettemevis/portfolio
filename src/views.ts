@@ -51,8 +51,8 @@ export const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i
 export type Theme = { from: string; to: string; dark?: boolean; dots: string[]; ramp?: string[] };
 const T: Record<string, Theme> = {
   cream: { from: "#F1E7D9", to: "#F6D3A4", dots: ["#A8446A", "#2A1D15", "#D98B1F", "#8F2D08", "#DB4514"] },
-  // Story: jobs wear the colours they have on Experience.
-  peach: { from: "#F9D6B0", to: "#F4B58B", dots: ["#7C9DE6", "#4F75DC", "#2C50CC", "#142E9C", "#E5330B"] },
+  // Story: blue for testing and red for product, as on Experience, in three chapters.
+  peach: { from: "#F9D6B0", to: "#F4B58B", dots: ["#5B80E3", "#5B80E3", "#1A36AC", "#1A36AC", "#E5330B"] },
   // Skills: a pink flower in a dark garden, then inside the flower.
   garden: { from: "#08211C", to: "#14493C", dark: true, dots: [], ramp: ["#FFC83D", "#FF2E74", "#FFA9C4"] },
   blush: { from: "#FBDDE2", to: "#F5A9BB", dots: [], ramp: ["#F08A00", "#E0195C", "#0B6B52", "#E87400"] },

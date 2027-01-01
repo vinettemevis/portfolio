@@ -87,7 +87,7 @@ export default function App() {
   const here = href(view);
   const { page, item } = view;
   // A skill or job being pointed at, which the dots then pick out.
-  const hints = page === "experience" || (page === "skills" && !item);
+  const hints = page === "experience" || page === "story" || (page === "skills" && !item);
   const [hint, setHint] = useState<string | null>(null);
   // Letting go waits a moment, so crossing from one petal to the next doesn't blink.
   // So does trying on a whole page, so running down a list doesn't flash through them all.
@@ -98,8 +98,8 @@ export default function App() {
     else letGo.current = window.setTimeout(() => setHint(key), key ? 90 : 140);
   };
   const colors = theme(showing(view, hint));
-  // Skills and Experience stir their own dots when pointed at, so their layout stays as it is.
-  const shape = page === "skills" || page === "experience" ? null : hint;
+  // These stir their own dots when pointed at, so their layout stays as it is.
+  const shape = ["skills", "experience", "story"].includes(page) ? null : hint;
   const layout = useMemo(() => arrange(view, w, h, shape), [here, w, h, font, shape]);
 
   useEffect(() => {
@@ -226,7 +226,7 @@ export default function App() {
                   onFocus={() => hints && setHint(l.key)}
                   onBlur={() => hints && setHint(null)}
                   className="group fixed z-10"
-                  style={l.hit ? { left: l.hit.x, top: l.hit.y, width: l.hit.w, height: l.hit.h } : { left: l.x, top: l.y }}
+                  style={l.hit ? { left: l.hit.x, top: l.hit.y, width: l.hit.w, height: l.hit.h, clipPath: l.clip && `path("${l.clip}")` } : { left: l.x, top: l.y }}
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
                   transition={{ duration: 0.5, delay: still ? 0 : 0.45 + i * 0.04 }}
@@ -237,7 +237,6 @@ export default function App() {
                       "absolute w-max -translate-y-1/2 whitespace-pre font-semibold leading-[1.1] tracking-tight underline decoration-transparent decoration-2 underline-offset-4 transition-[text-decoration-color,opacity] duration-500 group-hover:decoration-current",
                       l.side === "left" ? "-translate-x-full text-right" : l.side ? "text-left" : "-translate-x-1/2 text-center",
                       narrow ? "text-[12.5px]" : "text-[19px]",
-                      l.pill && "rounded-full bg-paper px-3 py-1.5",
                       hints && hint && hint !== l.key && "opacity-60",
                     )}
                     style={{ left: l.x - (l.hit?.x ?? l.x), top: l.y - (l.hit?.y ?? l.y) }}
