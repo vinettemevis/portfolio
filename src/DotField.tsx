@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { DOTS, JOBS } from "@/data";
 import type { Ball, Layout } from "@/layout";
+import { opposite, type Theme } from "@/views";
 
 const N = DOTS.length;
 
@@ -31,17 +32,22 @@ const LAVA = [[0.56, 0.17, 0.03], [0.87, 0.3, 0.09], [0.93, 0.64, 0.22]];
  * springs from wherever it is to its new place. They scatter from the pointer,
  * and pointing at one says which month it stands for.
  */
-export function DotField({ layout, still }: { layout: Layout; still: boolean }) {
+export function DotField({ layout, hint, colors, still }: { layout: Layout; hint: string | null; colors: Theme; still: boolean }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const tipRef = useRef<HTMLDivElement>(null);
   const layoutRef = useRef(layout);
   const wakeRef = useRef(() => {});
   layoutRef.current = layout;
+  const hintRef = useRef(hint);
+  hintRef.current = hint;
+  const colorsRef = useRef(colors);
+  colorsRef.current = colors;
 
   useEffect(() => {
     wakeRef.current();
     if (tipRef.current) tipRef.current.style.opacity = "0"; // what it named has moved
-  }, [layout]);
+  }, [layout, hint]);
+  useEffect(() => void document.documentElement.style.removeProperty("--under"), [colors]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -90,7 +96,7 @@ export function DotField({ layout, still }: { layout: Layout; still: boolean }) 
     /** Lava: walk out from a ball until the shared surface ends, sit along that line. */
     const churn = (time: number, from: number, step: number) => {
       const { balls, flow, spots } = layoutRef.current;
-      if (flow) for (let i = from; i < N; i += step) flow(i, time, lean.x, lean.y);
+      if (flow) for (let i = from; i < N; i += step) flow(i, time, lean.x, lean.y, hintRef.current);
       if (!balls.length) return;
       for (const b of balls) {
         b.cx = b.x + Math.sin(time * b.paceX + b.phase) * b.swayX;
@@ -125,13 +131,18 @@ export function DotField({ layout, still }: { layout: Layout; still: boolean }) 
     };
 
     const lean = { x: 0, y: 0, toX: 0, toY: 0 }; // follows the pointer, slowly
-    const pointer = { x: -999, y: -999 };
+    const pointer = { x: -999, y: -999, toX: 0, toY: 0, on: false, force: 0 }; // glides after the real one, so dots part softly
     let quiet = 0; // steps since anything last moved far
 
     /** One 1/60 s step. Each dot has its own stiffness, so groups stream, not slide. */
     const step = () => {
-      const { spots } = layoutRef.current;
+      const { spots, calm } = layoutRef.current;
+      const room = calm ? 34 : 70; // how far dots keep from the pointer
       let far = 0;
+      if (pointer.force < 0.02) [pointer.x, pointer.y] = [pointer.toX, pointer.toY];
+      pointer.x += (pointer.toX - pointer.x) * 0.2;
+      pointer.y += (pointer.toY - pointer.y) * 0.2;
+      pointer.force += (+pointer.on - pointer.force) * 0.07;
       for (let i = 0; i < N; i++) {
         const o = i * 7;
         const v = i * 2;
@@ -144,9 +155,9 @@ export function DotField({ layout, still }: { layout: Layout; still: boolean }) 
         const px = now[o] - pointer.x;
         const py = now[o + 1] - pointer.y;
         const near = px * px + py * py;
-        if (near < 4900) {
+        if (near < room * room) {
           const d = Math.sqrt(near) + 0.1;
-          const push = (1 - d / 70) * 1.5;
+          const push = (1 - d / room) * (calm ? 0.9 : 1.5) * pointer.force;
           vx += (px / d) * push;
           vy += (py / d) * push;
         }
@@ -182,7 +193,11 @@ export function DotField({ layout, still }: { layout: Layout; still: boolean }) 
     let last = 0;
     let owed = 0;
     let count = 0;
+    let seen: Layout | null = null;
     const frame = (t: number) => {
+      // a new layout is filled in whole before anything moves towards it
+      if (seen !== layoutRef.current) churn(t / 1000, 0, 1);
+      seen = layoutRef.current;
       owed = Math.min(50, owed + t - last);
       last = t;
       while (owed >= 16) {
@@ -214,26 +229,34 @@ export function DotField({ layout, still }: { layout: Layout; still: boolean }) 
       const tip = tipRef.current;
       if (e.pointerType === "touch" || !tip) return;
       const onText = (e.target as Element).closest("a:not([data-body]), button, [data-text]");
-      pointer.x = onText || still ? -999 : e.clientX;
-      pointer.y = e.clientY;
+      pointer.on = !onText && !still;
+      [pointer.toX, pointer.toY] = [e.clientX, e.clientY];
       lean.toX = (e.clientX / innerWidth) * 2 - 1;
       lean.toY = (e.clientY / innerHeight) * 2 - 1;
       if (!still) wakeRef.current();
-      let best = 500;
+      let best = layoutRef.current.calm ? 0 : 500;
       let found = -1;
+      const sum = [0, 0, 0, 0]; // the colour around the pointer
       if (!onText)
         for (let i = 0; i < N; i++) {
           const d = (now[i * 7] - e.clientX) ** 2 + (now[i * 7 + 1] - e.clientY) ** 2;
           if (d < best) [best, found] = [d, i];
+          if (d > 6400) continue;
+          const a = now[i * 7 + 6];
+          for (let k = 0; k < 3; k++) sum[k] += now[i * 7 + 3 + k] * a;
+          sum[3] += a;
         }
+      const under = sum[3] > 12 && opposite(sum.slice(0, 3).map((v) => v / sum[3]), colorsRef.current);
+      if (under) document.documentElement.style.setProperty("--under", under);
+      else document.documentElement.style.removeProperty("--under");
       tip.style.opacity = found < 0 ? "0" : "1";
       if (found < 0) return;
       tip.textContent = `An hour in ${month.format(DOTS[found].when)}, ${JOBS[DOTS[found].job].org}`;
-      const flip = e.clientX > innerWidth - 300;
-      tip.style.transform = `translate(${e.clientX + (flip ? -16 : 16)}px, ${e.clientY + 18}px) translateX(${flip ? "-100%" : "0"})`;
+      const flip = e.clientX > innerWidth - 420;
+      tip.style.transform = `translate(${e.clientX + (flip ? -30 : 30)}px, ${e.clientY + 18}px) translateX(${flip ? "-100%" : "0"})`;
     };
     const onLeave = () => {
-      pointer.x = -999;
+      pointer.on = false;
       if (tipRef.current) tipRef.current.style.opacity = "0";
     };
     const onPress = (e: PointerEvent) => {

@@ -52,6 +52,18 @@ body {
   mask-image: linear-gradient(black calc(100% - 28px), transparent);
 }
 
+/* A ball is the pointer (Ball.tsx), except on words and buttons. */
+.balled,
+.balled [data-body] {
+  cursor: none;
+}
+.balled :is(h1, p) {
+  cursor: auto;
+}
+.balled :is(a:not([data-body]), button, [data-name]) {
+  cursor: pointer;
+}
+
 .thin-scroll {
   scrollbar-width: thin;
   scrollbar-color: hsl(var(--ink) / 0.3) transparent;

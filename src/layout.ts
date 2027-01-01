@@ -1,5 +1,5 @@
 import { DOTS, JOBS, PROJECTS, SKILLS } from "@/data";
-import { href, showing, theme, type Theme, type View } from "@/views";
+import { href, rgb, showing, theme, type Theme, type View } from "@/views";
 
 const N = DOTS.length;
 const TAU = Math.PI * 2;
@@ -21,10 +21,11 @@ export type Layout = {
   spots: Float32Array; // x, y, size, r, g, b, a per dot: where each one should end up
   labels: Label[];
   balls: Ball[]; // lava. Empty unless the page is molten
+  calm?: boolean; // dots barely part for the pointer, and don't say which hour they are
   flow?: Flow; // moves one dot's spot, for pages that never sit still
 };
-/** `px` and `py` say where the pointer is, from -1 to 1. */
-export type Flow = (i: number, time: number, px: number, py: number) => void;
+/** `px` and `py` say where the pointer is, from -1 to 1. `hint` is what it points at. */
+export type Flow = (i: number, time: number, px: number, py: number, hint: string | null) => void;
 
 /** A drifting ball. Balls near each other melt together. */
 export type Ball = {
@@ -51,11 +52,10 @@ export const resultShare = (h: number) => (h < 780 ? 0.3 : 0.4);
 /** Where the dots play. Text gets the left side, or the lower part on a phone. */
 export function stage({ page, item }: View, w: number, h: number): Rect {
   if (isNarrow(w)) {
-    const share = page === "" ? 0.36 : page === "skills" || (page === "work" && !item) ? 0.58 : page === "work" ? 0.3 : 0.44;
+    const share = page === "" ? 0.36 : page === "skills" && !item ? 0.64 : page === "skills" || (page === "work" && !item) ? 0.58 : page === "work" ? 0.3 : 0.44;
     return { x: 12, y: 64, w: w - 24, h: h * share - 64 };
   }
-  if (page === "skills" && !item) return { x: 40, y: 76, w: w - 80, h: h - 100 }; // the middle, text around it
-  if (page === "skills") return { x: 0, y: 84, w: w * 0.56, h: h - 84 }; // the left, text on the right
+  if (page === "skills") return { x: w * (item ? 0.46 : 0.31), y: 84, w: w * (item ? 0.54 : 0.69) - 40, h: h - 84 - (item ? 0 : 84) };
   if (page === "experience") return { x: 0, y: h * (item ? 0.5 : 0.46), w, h: h * (item ? 0.37 : 0.41) }; // edge to edge, text above
   if (page === "") return { x: 0, y: 70, w, h: h * homeShare(h) - 70 }; // edge to edge, headline below
   if (page === "work" && item) return { x: 40, y: 92, w: w - 80, h: h * resultShare(h) }; // the result, across the top
@@ -66,7 +66,6 @@ export function stage({ page, item }: View, w: number, h: number): Rect {
 const random = (seed: number) => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 /** "May 2019 to Oct 2019" to "2019". */
 const years = (dates: string) => [...new Set(dates.replace(/[A-Z][a-z]+ /g, "").split(" to "))].join(" to ");
-const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
 
 const mix = (a: number[], b: number[], t: number) => a.map((v, k) => v + (b[k] - v) * t);
 const smooth = (a: number, b: number, x: number) => {
@@ -79,45 +78,45 @@ const at = (list: { id: string }[], id?: string | null) => list.findIndex((x) =>
 type Scene = { box: Rect; preview: boolean; narrow: boolean; hint: string | null; item?: string; colors: Theme; spots: Float32Array };
 
 /** Petals clockwise from the top, arranged so big and small ones balance. */
+let opened = -1; // when the flower began to open; -1 means it is still shut
 const PETALS = ["quality", "ai", "specs", "data", "messaging", "pricing", "automation", "leading"];
 
 /**
  * Skills: a flower. One petal per skill, one dot per hour, oldest hours at the
  * heart. Opening a skill moves in close on its petal, with the jobs as bands.
  */
-function bloom({ box, preview, narrow, hint, item, colors, spots }: Scene) {
+function bloom({ box, preview, narrow, item, colors, spots }: Scene) {
   const ramp = colors.ramp!.map(rgb);
   const groups = SKILLS.map((_, k) => everyone.filter((i) => DOTS[i].skill === k));
   const most = Math.max(...groups.map((g) => g.length));
   const open = at(SKILLS, item);
-  const skill = open < 0 ? at(SKILLS, hint) : open;
-  const job = open < 0 ? at(JOBS, hint) : -1;
-  const cx = box.x + box.w * (open < 0 ? 0.5 : narrow ? 0.42 : 0.44);
-  const cy = box.y + box.h * (open < 0 ? (narrow ? 0.5 : 0.53) : 1.02);
-  const size = open < 0 ? Math.min(box.w * (narrow ? 0.365 : 0.5), box.h * (preview && !narrow ? 0.55 : 0.435)) : Math.min(box.h * 0.94, box.w * 1.1);
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const cx = box.x + box.w * (open < 0 ? 0.5 : 0.42);
+  const cy = box.y + box.h * (open < 0 ? (narrow ? 0.5 : preview ? 0.55 : 0.52) : 1.02);
+  const size = open < 0 ? Math.min(narrow ? box.w * 0.345 : box.w * 0.54 - 145, box.h * (narrow ? 0.435 : preview ? 0.52 : 0.47)) : Math.min(box.h * 0.94, box.w * (narrow ? 1.1 : 1));
   const petals = SKILLS.map((s, k) => {
     const turn = PETALS.indexOf(s.id) - (open < 0 ? -0.5 : PETALS.indexOf(item!));
     return {
       angle: (turn / 8) * TAU - TAU / 4,
-      long: size * (k === open ? 1 : 0.74 + 0.26 * Math.sqrt(groups[k].length / most)),
-      lift: k === skill && open < 0 ? 0.1 : 0,
+      long: size * (k === open ? 1 : 0.86 + 0.14 * Math.sqrt(groups[k].length / most)),
     };
   });
+  const tilt = open < 0 ? 0 : 0.1; // the flower holds its place; only the petal pointed at stirs
   const girth = (u: number) => Math.sin(Math.PI * u ** 0.8) ** 0.75 * 0.33;
 
   /** `u` runs from heart to tip, `s` from edge to edge. */
-  const place = (k: number, u: number, s: number, inner: number, t: number, px: number, py: number) => {
-    const { angle, long, lift } = petals[k];
-    const L = long * (1 + lift) * (inner ? 0.56 : 1);
-    const a = angle + (inner ? TAU / 16 : 0) + Math.sin(t * 0.5 + k * 1.3) * 0.025;
+  const place = (k: number, u: number, s: number, inner: number, t: number, px: number, py: number, grown = 1) => {
+    const { angle, long } = petals[k];
+    const L = long * grown * (inner ? 0.56 : 1);
+    const a = angle + (inner ? TAU / 16 : 0) + Math.sin(t * 0.5 + k * 1.3) * 0.012;
     const across = s * girth(u) * L;
     const along = u * L;
     const x = Math.cos(a) * along - Math.sin(a) * across;
     const y = Math.sin(a) * along + Math.cos(a) * across;
-    const curl = (inner ? 0.75 : 0.3) + Math.sin(t * 0.7 + k * 2.1) * 0.07;
+    const curl = (inner ? 0.75 : 0.3) + Math.sin(t * 0.7 + k * 2.1) * 0.03;
     const z = (u * u * curl + s * s * 0.1 * u) * L;
     const near = 1 + z / (size * 5);
-    return [cx + (x + z * (px * 0.28)) * near, cy + (y * 0.96 - z * (0.2 - py * 0.24)) * near, z / L];
+    return [cx + (x + z * px * tilt) * near, cy + (y * 0.96 - z * (0.2 - py * tilt)) * near, z / L];
   };
 
   const U = new Float32Array(N);
@@ -143,18 +142,54 @@ function bloom({ box, preview, narrow, hint, item, colors, spots }: Scene) {
   });
 
   const grain = open < 0 ? Math.max(1.8, size * 0.0102) : Math.min(8, (size * 0.34) / Math.sqrt(groups[open].length));
+  // petals with fewer hours get bigger dots, so none looks empty
+  const full = groups.map((g) => (open < 0 ? Math.min(1.6, (most / g.length) ** 0.25) : 1));
   // inside a petal each job is a band of its own colour, newest first
   const bands = open < 0 ? [] : JOBS.map((j, k) => (SKILLS[open].proof[j.id] ? k : -1)).filter((k) => k >= 0).reverse();
-  const flow: Flow = (i, t, px, py) => {
+  // on arrival the petals open one after another
+  const opens = open < 0 && !preview && !still;
+  // Pointing at a petal sends light from its heart to its tip, and its dots
+  // slide along their lines behind it. The other petals only dim.
+  const lit = SKILLS.map(() => 0);
+  let hush = 0; // how far the other petals have dimmed
+  let before = -1;
+  const light = (t: number, hint: string | null) => {
+    const dt = before < 0 ? 0 : Math.min(0.1, t - before);
+    const go = (v: number, to: number, seconds: number) => (still ? to : v + Math.max(-dt / seconds, Math.min(dt / seconds, to - v)));
+    const on = at(SKILLS, hint);
+    before = t;
+    lit.forEach((v, k) => (lit[k] = go(v, +(k === on), k === on ? 1.1 : 0.9)));
+    hush = go(hush, +(on >= 0), 0.9);
+  };
+  const flow: Flow = (i, t, px, py, hint) => {
     const d = DOTS[i];
-    const [x, y, z] = place(d.skill, U[i], S[i], inner[i], t, px, py);
+    if (open < 0 && (still || t !== before)) light(t, hint);
+    if (opens && opened < 0) opened = t;
+    const grown = opens ? 0.12 + 0.88 * smooth(0, 0.9, t - opened - PETALS.indexOf(SKILLS[d.skill].id) * 0.11) : 1;
+    const edge = smooth(0, 1, lit[d.skill]) * 1.6;
+    const glow = open < 0 ? 1 - smooth(edge - 0.6, edge, U[i]) : 0; // 1 once the light has passed
+    const crest = 4 * glow * (1 - glow); // the light itself
+    // each dot slides along its own line, at its own pace, so the petal keeps its shape
+    const own = (i * 0.61803) % 1;
+    const slide = still ? 0 : glow * 0.05 * Math.sin(t * (0.7 + own * 0.8) + own * 40) * Math.sin(Math.PI * U[i]);
+    const [x, y, z] = place(d.skill, U[i] + slide, S[i], inner[i], t, px, py, grown);
     const tone = U[i] + (((i * 0.377) % 1) - 0.5) * 0.14;
     const tip = open < 0 ? ramp[2] : ramp[1];
     let c = tone < 0.35 ? mix(ramp[0], ramp[1], smooth(0.04, 0.35, tone)) : mix(ramp[1], tip, smooth(0.35, 1, tone));
     if (bands.length > 1 && d.skill === open) c = ramp[1 + bands.indexOf(d.job)];
-    const off = (skill >= 0 && d.skill !== skill) || (job >= 0 && d.job !== job);
     const shade = 0.86 + 0.14 * Math.abs(S[i]);
-    spots.set([x, y, (off ? Math.min(grain, 2.5) : grain) * (0.85 + z * 0.5), c[0] * shade, c[1] * shade, c[2] * shade, off ? (open < 0 ? 0.22 : 0.26) : 1], i * 7);
+    let size = grain * full[d.skill];
+    let alpha = 1;
+    if (open < 0) {
+      const shimmer = still ? 0 : glow * Math.max(0, Math.sin((U[i] - t * 0.3) * TAU)) ** 8;
+      c = mix(c, [1, 0.94, 0.88], crest * 0.35 + shimmer * 0.2);
+      size *= 1 + glow * 0.2 + crest * 0.15;
+      alpha = 1 - 0.7 * smooth(0, 1, hush) * (1 - glow);
+    } else if (d.skill !== open) {
+      size = Math.min(grain, 2.5);
+      alpha = 0.26;
+    }
+    spots.set([x, y, size * (0.85 + z * 0.5), c[0] * shade, c[1] * shade, c[2] * shade, alpha], i * 7);
   };
 
   const labels: Label[] = [];
@@ -168,10 +203,11 @@ function bloom({ box, preview, narrow, hint, item, colors, spots }: Scene) {
         key: s.id,
         text: s.name,
         href: href({ page: "skills", item: s.id }),
-        x: tx + Math.cos(a) * (narrow ? 36 : 62),
-        y: ty + Math.sin(a) * (narrow ? 20 : 48),
+        // on a phone centred past the tip, otherwise starting from it
+        x: tx + (narrow ? Math.cos(a) * 34 : Math.sign(Math.cos(a)) * 18),
+        y: ty + Math.sin(a) * (narrow ? 31 : 24),
+        side: narrow ? undefined : Math.cos(a) > 0 ? "right" : "left",
         hit: { x: mx - reach, y: my - reach, w: reach * 2, h: reach * 2 },
-        faint: (skill >= 0 && k !== skill) || (job >= 0 && !s.proof[JOBS[job].id]),
       });
     });
   else
@@ -180,9 +216,9 @@ function bloom({ box, preview, narrow, hint, item, colors, spots }: Scene) {
       if (!mine.length) return;
       const u = Math.min(0.9, U[mine[mine.length >> 1]]);
       const [x, y] = place(open, u, 1, 0, 0, 0, 0);
-      labels.push({ key: j.id, text: j.org, sub: narrow ? undefined : years(j.dates), href: href({ page: "experience", item: j.id }), x: x + (narrow ? 14 : 42), y, side: "right" });
+      labels.push({ key: j.id, text: j.org, sub: narrow ? undefined : years(j.dates), href: href({ page: "experience", item: j.id }), x: x + (narrow ? 14 : box.w * 0.065), y: narrow ? y : Math.min(y, box.y + box.h - 124), side: "right" });
     });
-  return { flow, labels };
+  return { flow, labels, calm: true };
 }
 
 /**
@@ -435,6 +471,7 @@ function trace(name: string, box: Rect, n: number, rnd: () => number) {
 /** Works out where all the dots go for a view. */
 export function arrange(view: View, w: number, h: number, hint: string | null): Layout {
   const { item } = view;
+  if (view.page !== "skills" || item) opened = -1;
   // Home can wear another page's scene, without the names.
   const page = view.page || hint || "";
   const preview = page !== view.page;

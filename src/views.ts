@@ -45,6 +45,8 @@ export function anywhere(now: View): View {
   return rest[Math.floor(Math.random() * rest.length)];
 }
 
+export const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+
 /** Colours. `dots` go to JOBS in order, oldest job first. */
 export type Theme = { from: string; to: string; dark?: boolean; dots: string[]; ramp?: string[] };
 const T: Record<string, Theme> = {
@@ -84,6 +86,26 @@ const PAGE: Record<string, keyof typeof T> = {
 };
 const INSIDE: Record<string, keyof typeof T> = { skills: "blush", experience: "cobalt" };
 export const theme = (v: View) => T[PAGE[href(v).slice(1)] ?? (v.item && INSIDE[v.page]) ?? PAGE[v.page]];
+
+// The painter's wheel, where red faces green, blue faces orange and yellow faces
+// violet: screen hue on the left, place on the wheel on the right.
+const WHEEL = [[0, 0], [60, 120], [120, 180], [240, 240], [360, 360]];
+const along = (x: number, from: 0 | 1) => {
+  const k = WHEEL.findIndex((p) => x <= p[from]) || 1;
+  const [a, b] = [WHEEL[k - 1], WHEEL[k]];
+  return a[1 - from] + ((x - a[from]) / (b[from] - a[from])) * (b[1 - from] - a[1 - from]);
+};
+
+/** The colour facing `rgb` (0 to 1) on the wheel, light or deep enough to show on the page. Greys have none. */
+export function opposite([r, g, b]: number[], { from, dark }: Theme) {
+  const top = Math.max(r, g, b);
+  const c = top - Math.min(r, g, b);
+  if (c < 0.12) return null;
+  const sixth = top === r ? (g - b) / c : top === g ? 2 + (b - r) / c : 4 + (r - g) / c;
+  const hue = along((along((sixth * 60 + 360) % 360, 0) + 180) % 360, 1);
+  const [R, G, B] = rgb(from);
+  return `hsl(${Math.round(hue)} 85% ${dark ? 70 : R * 0.3 + G * 0.59 + B * 0.11 > 0.75 ? 44 : 27}%)`;
+}
 
 /** What's on show: Home and Work try on the page being pointed at. */
 export const showing = (v: View, hint: string | null): View =>

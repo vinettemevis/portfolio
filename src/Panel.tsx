@@ -1,13 +1,13 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { motion } from "framer-motion";
-import { DOTS, EMAIL, JOBS, LINKEDIN, PROJECTS, QUOTE, RESUME, SKILLS, STORY, TRUE_THINGS, jobSkills, plain, type Job } from "@/data";
+import { DOTS, EMAIL, JOBS, LINKEDIN, PROJECTS, QUOTE, RESUME, SKILLS, STORY, TRUE_THINGS, plain, type Job } from "@/data";
 import type { View } from "@/views";
 import { EASE, cn } from "@/lib/utils";
 
 let arrived = false; // the first page shouldn't grab focus
 
 /** The page heading. Takes focus on a page change, so screen readers announce it. */
-function Title({ children, big, small, huge, split = 0, accent = 99 }: { children: string; big?: boolean; small?: boolean; huge?: boolean; split?: number; accent?: number }) {
+function Title({ children, big, small, huge, accent = 99 }: { children: string; big?: boolean; small?: boolean; huge?: boolean; accent?: number }) {
   const ref = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (arrived) ref.current?.focus({ preventScroll: true });
@@ -21,30 +21,24 @@ function Title({ children, big, small, huge, split = 0, accent = 99 }: { childre
       aria-label={children}
       className={cn(
         "font-semibold tracking-[-0.045em] outline-none [text-wrap:balance]",
-        split > 0 && "flex justify-between [word-spacing:0]",
-        split > 0 ? "text-[clamp(34px,4.1vw,72px)] leading-none" : huge ? "text-[clamp(36px,min(7.2vw,12vh),150px)] leading-[0.94] short:text-[min(7vw,10.5vh)]" : small ? "text-[clamp(30px,3vw,54px)] leading-none" : big ? "text-[clamp(36px,5.3vw,96px)] leading-[0.94]" : "text-[clamp(34px,4.4vw,76px)] leading-[0.96]",
+        huge ? "text-[clamp(36px,min(7.2vw,12vh),150px)] leading-[0.94] short:text-[min(7vw,10.5vh)]" : small ? "text-[clamp(30px,3vw,54px)] leading-none" : big ? "text-[clamp(36px,5.3vw,96px)] leading-[0.94]" : "text-[clamp(34px,4.4vw,76px)] leading-[0.96]",
       )}
     >
-      {[words.slice(0, split), words.slice(split)].map((part, side) => (
-        <span key={side} aria-hidden>
-          {part.map((word, n) => {
-            const i = n + side * split;
-            return (
-              <span key={i} className={cn("inline-block [clip-path:inset(-0.05em_-0.1em_-0.16em)]", i >= accent && "text-[#D42C05]")}>
-                <motion.span
-                  className="inline-block"
-                  initial={{ y: "110%" }}
-                  animate={{ y: 0 }}
-                  transition={{ duration: 0.8, delay: 0.05 + i * 0.035, ease: EASE }}
-                >
-                  {word}
-                </motion.span>
-                {n < part.length - 1 && "\u00a0"}
-              </span>
-            );
-          })}
-        </span>
-      ))}
+      <span aria-hidden>
+        {words.map((word, i) => (
+          <span key={i} className={cn("inline-block [clip-path:inset(-0.05em_-0.1em_-0.16em)]", i >= accent && "text-[#D42C05]")}>
+            <motion.span
+              className="inline-block"
+              initial={{ y: "110%" }}
+              animate={{ y: 0 }}
+              transition={{ duration: 0.8, delay: 0.05 + i * 0.035, ease: EASE }}
+            >
+              {word}
+            </motion.span>
+            {i < words.length - 1 && "\u00a0"}
+          </span>
+        ))}
+      </span>
     </h1>
   );
 }
@@ -94,7 +88,6 @@ const Chips = ({ title, links, onHint }: { title: string; links: Link[]; onHint?
   );
 
 const skillLinks = (ids: string[]) => ids.map((id) => ({ href: `#skills/${id}`, text: plain(SKILLS.find((s) => s.id === id)!.name) }));
-const jobLinks = [...JOBS].reverse().map((j) => ({ href: `#experience/${j.id}`, text: j.org }));
 const projectLinks = (skill?: string) =>
   PROJECTS.filter((p) => !skill || p.skills.includes(skill)).map((p) => ({ href: `#work/${p.id}`, text: plain(p.name) }));
 
@@ -232,32 +225,30 @@ function Everything() {
   );
 }
 
-type Props = { view: View; hint: string | null; onHint: Hint; wide: boolean };
+type Props = { view: View; hint: string | null; onHint: Hint; wide: boolean; met: number };
 
-function content({ view: { page, item }, hint, onHint, wide }: Props) {
+function content({ view: { page, item }, hint, onHint, wide, met }: Props) {
   const skill = SKILLS.find((s) => s.id === hint);
   const job = JOBS.find((j) => j.id === hint);
   if (page === "skills" && item) return <Skill id={item} />;
   if (page === "experience" && item) return <Experience job={JOBS.find((j) => j.id === item)!} />;
   if (page === "work" && item) return <Project id={item} />;
   switch (page) {
-    case "skills": {
-      const words = (
-        <Body>
-          <p className="min-[900px]:min-h-[3.3em] short:min-h-0">
-            {skill ? skill.line : job ? `What ${job.org} taught me: ${jobSkills(job.id).map((s) => plain(s.name)).join(", ")}.` : "A petal for each skill and a dot for each hour. Open one."}
-          </p>
-          <Chips title="Where they came from" links={jobLinks} onHint={onHint} />
-        </Body>
-      );
-      if (!wide) return <><Title>Eight things I get hired for.</Title>{words}</>;
+    case "skills":
       return (
         <>
-          <div className="absolute inset-x-0 top-[calc(50vh-58px)] -translate-y-1/2"><Title split={2}>Eight things I get hired for.</Title></div>
-          <div className="absolute bottom-3 left-0 w-[min(25vw,330px)] short:[&_div>p:first-child]:hidden">{words}</div>
+          <Title>Eight things I get hired for.</Title>
+          <div className="mt-4 text-[16px] leading-relaxed text-ink-soft [text-wrap:balance] min-[900px]:mt-6 min-[900px]:min-h-[5.6em] min-[900px]:text-[20px] min-[900px]:leading-snug">
+            <motion.div key={hint ?? ""} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.5 }}>
+              {skill ? <><Strong>{plain(skill.name)}</Strong><p>{skill.line}</p></> : met === SKILLS.length ? (
+                <><p>You&rsquo;ve seen all eight.</p><Strong href="#contact">Tell me what you&rsquo;re building</Strong></>
+              ) : (
+                <p>Each petal is a skill, each dot an hour of it. Pick one.</p>
+              )}
+            </motion.div>
+          </div>
         </>
       );
-    }
     case "experience":
       return (
         <div className="min-[900px]:grid min-[900px]:grid-cols-2 min-[900px]:gap-12 min-[1200px]:grid-cols-[1.5fr_1fr]">
@@ -365,7 +356,7 @@ function content({ view: { page, item }, hint, onHint, wide }: Props) {
 export function Panel(props: Props) {
   const { view, wide } = props;
   if (view.page === "everything") return <div className="px-5 pt-6 min-[900px]:px-10"><Everything /></div>;
-  if (wide && (["", "work", "experience"].includes(view.page) || (view.page === "skills" && !view.item))) return <div className={view.page === "experience" ? "pt-4" : "h-full"}>{content(props)}</div>;
+  if (wide && (["", "work", "experience"].includes(view.page))) return <div className={view.page === "experience" ? "pt-4" : "h-full"}>{content(props)}</div>;
   // Centred on a wide screen, and still scrollable when it's taller than the space.
   return <div className="flex min-h-full flex-col px-5 pb-8 pt-4 min-[900px]:px-0 min-[900px]:pb-8 min-[900px]:pt-2"><div className="min-[900px]:my-auto">{content(props)}</div></div>;
 }

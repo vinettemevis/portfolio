@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { AnimatePresence, MotionConfig, motion, useReducedMotion } from "framer-motion";
+import { Ball } from "@/Ball";
 import { DotField } from "@/DotField";
 import { Panel } from "@/Panel";
 import { arrange, isNarrow, homeShare, resultShare, stage } from "@/layout";
-import { NAV, anywhere, beside, href, parse, showing, theme, title, type View } from "@/views";
+import { NAV, anywhere, beside, href, opposite, parse, rgb, showing, theme, title, type View } from "@/views";
 import { EASE, cn } from "@/lib/utils";
 
 let toured = false;
@@ -88,15 +89,34 @@ export default function App() {
   // A skill or job being pointed at, which the dots then pick out.
   const hints = !item && (page === "skills" || page === "experience");
   const [hint, setHint] = useState<string | null>(null);
+  // Letting go waits a moment, so crossing from one petal to the next doesn't blink.
+  const letGo = useRef(0);
+  const point = (key: string | null) => {
+    clearTimeout(letGo.current);
+    if (key) setHint(key);
+    else letGo.current = window.setTimeout(() => setHint(null), 140);
+  };
   const colors = theme(showing(view, hint));
-  const layout = useMemo(() => arrange(view, w, h, hint), [here, w, h, font, hint]);
+  // Skills stirs its own dots when pointed at, so its layout stays as it is.
+  const shape = page === "skills" ? null : hint;
+  const layout = useMemo(() => arrange(view, w, h, shape), [here, w, h, font, shape]);
 
   useEffect(() => {
+    clearTimeout(letGo.current);
     setHint(null);
     const name = title(view);
     document.title = name ? `${name} · Vinette Sequeira` : "Vinette Sequeira, Product Manager";
     document.querySelector("meta[name=theme-color]")?.setAttribute("content", colors.from);
   }, [here]);
+
+  // Skills the visitor has looked at, for as long as they stay.
+  const [met, setMet] = useState<string[]>([]);
+  const looked = page === "skills" ? item ?? hint : null;
+  useEffect(() => {
+    if (!looked) return;
+    const wait = setTimeout(() => setMet((m) => (m.includes(looked) ? m : [...m, looked])), item ? 0 : 450);
+    return () => clearTimeout(wait);
+  }, [looked]);
 
   // Left alone, Home shows once what its dots can become.
   const tour = useRef<number[]>([]);
@@ -118,26 +138,26 @@ export default function App() {
 
   const narrow = isNarrow(w);
   const box = stage(view, w, h);
-  const around = !narrow && (page === "" || page === "experience" || page === "work" || (page === "skills" && !item));
+  const around = !narrow && (page === "" || page === "experience" || page === "work");
   const top = page === "" ? h * (homeShare(h) + 0.05) : page === "work" && item ? h * resultShare(h) + 104 : 84;
   const bottom = page === "experience" ? h * (item ? 0.5 : 0.54) : page === "work" && item ? 76 : 24;
   const textBox: CSSProperties = around
     ? { left: 40, right: 40, top, bottom }
-    : page === "skills" && !narrow
-      ? { left: w * 0.6, right: 40, top: 84, bottom: 84 }
-        : page === "everything"
+    : page === "everything"
       ? { inset: narrow ? "64px 0 86px" : "84px 0 76px" }
       : narrow
         ? { left: 0, right: 0, top: box.y + box.h, bottom: 60 }
-        : { left: 40, width: Math.min(box.x - 64, 620), top: 84, bottom: 84 };
+        : { left: 40, width: Math.min(box.x - (page === "skills" ? 24 : 64), 620), top: 84, bottom: 84 };
 
   return (
     <MotionConfig reducedMotion="user" transition={{ duration: 0.6, ease: EASE }}>
       <div
-        className={cn("backdrop fixed inset-0 overflow-hidden text-ink", colors.dark && "dark")}
-        style={{ "--from": colors.from, "--to": colors.to, "--spot": narrow ? colors.from : colors.to } as CSSProperties}
+        className={cn("backdrop fixed inset-0 overflow-hidden text-ink", colors.dark && "dark", page !== "everything" && "balled")}
+        style={{ "--from": colors.from, "--to": colors.to, "--ball": opposite(rgb(colors.to), colors), "--spot": narrow ? colors.from : colors.to } as CSSProperties}
       >
-        <DotField layout={layout} still={still} />
+        <DotField layout={layout} hint={hint} colors={colors} still={still} />
+
+        {page !== "everything" && <Ball />}
 
         <header className="pointer-events-none fixed inset-x-0 top-0 z-20 grid h-16 grid-cols-[1fr_auto] items-center px-5 min-[900px]:grid-cols-[1fr_auto_1fr] text-[15px] font-medium min-[900px]:h-20 min-[900px]:px-10 [&>*]:pointer-events-auto">
           <a href="#" className="justify-self-start py-3 font-semibold tracking-tight">
@@ -189,7 +209,7 @@ export default function App() {
               animate={{ opacity: 1 }}
               exit={{ opacity: 0, transition: { duration: 0.15 } }}
             >
-              <Panel view={view} hint={hint} onHint={onHint} wide={!narrow} />
+              <Panel view={view} hint={hint} onHint={onHint} met={met.length} wide={!narrow} />
             </motion.div>
           </AnimatePresence>
 
@@ -200,8 +220,8 @@ export default function App() {
                   key={`${here} ${l.key}`}
                   href={l.href}
                   data-body={l.hit && ""}
-                  onPointerEnter={(e) => e.pointerType === "mouse" && hints && setHint(l.key)}
-                  onPointerLeave={() => hints && setHint(null)}
+                  onPointerEnter={(e) => e.pointerType === "mouse" && hints && point(l.key)}
+                  onPointerLeave={() => hints && point(null)}
                   onFocus={() => hints && setHint(l.key)}
                   onBlur={() => hints && setHint(null)}
                   className="group fixed z-10"
@@ -211,12 +231,13 @@ export default function App() {
                   transition={{ duration: 0.5, delay: still ? 0 : 0.45 + i * 0.04 }}
                 >
                   <span
+                    data-name
                     className={cn(
-                      "absolute w-max -translate-y-1/2 whitespace-pre font-semibold leading-[1.1] tracking-tight underline decoration-transparent decoration-2 underline-offset-4 transition-[text-decoration-color,opacity] duration-200 group-hover:decoration-current",
+                      "absolute w-max -translate-y-1/2 whitespace-pre font-semibold leading-[1.1] tracking-tight underline decoration-transparent decoration-2 underline-offset-4 transition-[text-decoration-color,opacity] duration-500 group-hover:decoration-current",
                       l.side === "left" ? "-translate-x-full text-right" : l.side ? "text-left" : "-translate-x-1/2 text-center",
                       narrow ? "text-[12.5px]" : "text-[19px]",
                       l.pill && "rounded-full bg-paper px-3 py-1.5",
-                      l.faint && "opacity-60",
+                      (l.faint || (page === "skills" && hint && hint !== l.key)) && "opacity-60",
                     )}
                     style={{ left: l.x - (l.hit?.x ?? l.x), top: l.y - (l.hit?.y ?? l.y) }}
                   >
