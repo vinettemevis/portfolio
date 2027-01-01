@@ -3,11 +3,12 @@ import { AnimatePresence, MotionConfig, motion, useReducedMotion } from "framer-
 import { Ball } from "@/Ball";
 import { DotField } from "@/DotField";
 import { Panel } from "@/Panel";
-import { arrange, isNarrow, homeShare, resultShare, stage } from "@/layout";
+import { PORTRAIT, arrange, isNarrow, homeShare, resultShare, stage } from "@/layout";
 import { NAV, anywhere, beside, href, opposite, parse, rgb, showing, theme, title, type View } from "@/views";
 import { EASE, cn } from "@/lib/utils";
 
 let toured = false;
+let introduced = false;
 const go = (v: View) => (location.hash = href(v));
 
 function useView() {
@@ -87,7 +88,7 @@ export default function App() {
   const here = href(view);
   const { page, item } = view;
   // A skill or job being pointed at, which the dots then pick out.
-  const hints = page === "experience" || page === "story" || (page === "skills" && !item);
+  const hints = page === "experience" || page === "story" || page === "contact" || (page === "skills" && !item);
   const [hint, setHint] = useState<string | null>(null);
   // Letting go waits a moment, so crossing from one petal to the next doesn't blink.
   // So does trying on a whole page, so running down a list doesn't flash through them all.
@@ -98,8 +99,29 @@ export default function App() {
     else letGo.current = window.setTimeout(() => setHint(key), key ? 90 : 140);
   };
   const colors = theme(showing(view, hint));
+  // Contact says hi, then the dots draw a face, then the face is a photo.
+  const [greeting, setGreeting] = useState<"hi" | "face" | "photo">("hi");
+  useEffect(() => {
+    if (page !== "contact") return;
+    setGreeting("hi");
+    const waits: number[] = [];
+    let left = false;
+    PORTRAIT.src ||= "/vinette.webp";
+    const began = performance.now();
+    PORTRAIT.decode().then(() => {
+      if (left) return;
+      if (still || introduced) return setGreeting("photo");
+      const spare = performance.now() - began;
+      waits.push(window.setTimeout(() => setGreeting("face"), Math.max(0, 1700 - spare)));
+      waits.push(window.setTimeout(() => ((introduced = true), setGreeting("photo")), Math.max(0, 1700 - spare) + 2000));
+    }, () => {}); // no photo: the page still says hi
+    return () => {
+      left = true;
+      waits.forEach(clearTimeout);
+    };
+  }, [page, still]);
   // These stir their own dots when pointed at, so their layout stays as it is.
-  const shape = ["skills", "experience", "story"].includes(page) ? null : hint;
+  const shape = page === "contact" ? greeting : ["skills", "experience", "story"].includes(page) ? null : hint;
   const layout = useMemo(() => arrange(view, w, h, shape), [here, w, h, font, shape]);
 
   useEffect(() => {
@@ -212,6 +234,21 @@ export default function App() {
             >
               <Panel view={view} hint={hint} onHint={onHint} met={met.length} wide={!narrow} />
             </motion.div>
+          </AnimatePresence>
+
+          <AnimatePresence>
+            {layout.photo && (
+              <motion.img
+                key="portrait"
+                src={PORTRAIT.src}
+                alt="Vinette, smiling at the camera"
+                className="pointer-events-none fixed z-[5] max-w-none"
+                style={{ left: layout.photo.x, top: layout.photo.y, width: layout.photo.w, height: layout.photo.h }}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1, transition: { duration: 0.9 } }}
+                exit={{ opacity: 0, transition: { duration: 0.2 } }}
+              />
+            )}
           </AnimatePresence>
 
           {layout.labels.length > 0 && (

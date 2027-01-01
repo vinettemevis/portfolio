@@ -1,4 +1,4 @@
-import { CHAPTERS, DOTS, JOBS, PROJECTS, SKILLS } from "@/data";
+import { CHAPTERS, DOTS, EMAIL, JOBS, PROJECTS, SKILLS } from "@/data";
 import { href, rgb, showing, theme, type Theme, type View } from "@/views";
 
 const N = DOTS.length;
@@ -21,6 +21,7 @@ export type Layout = {
   labels: Label[];
   balls: Ball[]; // lava. Empty unless the page is molten
   calm?: boolean; // dots barely part for the pointer, and don't say which hour they are
+  photo?: Rect; // where the portrait goes, on Contact
   flow?: Flow; // moves one dot's spot, for pages that never sit still
 };
 /** `px` and `py` say where the pointer is, from -1 to 1. `hint` is what it points at. */
@@ -51,7 +52,7 @@ export const resultShare = (h: number) => (h < 780 ? 0.3 : 0.4);
 /** Where the dots play. Text gets the left side, or the lower part on a phone. */
 export function stage({ page, item }: View, w: number, h: number): Rect {
   if (isNarrow(w)) {
-    const share = page === "" ? 0.36 : page === "skills" && !item ? 0.64 : page === "skills" || (page === "work" && !item) ? 0.58 : page === "work" ? 0.3 : 0.44;
+    const share = page === "" ? 0.36 : page === "skills" && !item ? 0.64 : page === "skills" || (page === "work" && !item) ? 0.58 : page === "work" ? 0.3 : page === "contact" ? 0.37 : 0.44;
     return { x: 12, y: 64, w: w - 24, h: h * share - 64 };
   }
   if (page === "skills") return { x: w * (item ? 0.46 : 0.31), y: 84, w: w * (item ? 0.54 : 0.69) - 40, h: h - 84 - (item ? 0 : 84) };
@@ -495,6 +496,33 @@ function trace(name: string, box: Rect, n: number, rnd: () => number) {
   return { points, gap, size };
 }
 
+/** The portrait on Contact: head and shoulders, cut to a circle at the bottom. */
+export const PORTRAIT = new Image();
+const TALL = 961 / 900;
+/** One dot for each bit of the face, in the photo's own colours. */
+function face(area: Rect, n: number, rnd: () => number) {
+  const W = 300;
+  const H = Math.round(W * TALL);
+  const canvas = document.createElement("canvas");
+  canvas.width = W;
+  canvas.height = H;
+  const c = canvas.getContext("2d", { willReadFrequently: true })!;
+  c.drawImage(PORTRAIT, 0, 0, W, H);
+  const { data } = c.getImageData(0, 0, W, H);
+  let filled = 0;
+  for (let i = 3; i < data.length; i += 4) filled += +(data[i] > 127);
+  const gap = Math.sqrt(((filled / (W * H)) * area.w * area.h) / n);
+  const dots: { x: number; y: number; c: number[] }[] = [];
+  for (let i = 1; dots.length < n && i < n * 60; i++) {
+    const u = (i * 0.7548776662466927) % 1;
+    const v = (i * 0.5698402909980532) % 1;
+    const at = (Math.floor(v * H) * W + Math.floor(u * W)) * 4;
+    if (data[at + 3] < 128) continue;
+    dots.push({ x: area.x + u * area.w + (rnd() - 0.5) * gap * 0.3, y: area.y + v * area.h + (rnd() - 0.5) * gap * 0.3, c: [0, 1, 2].map((k) => (data[at + k] / 255) ** 0.7) }); // lifted, as gaps between dots darken it
+  }
+  return { dots, gap };
+}
+
 /** Works out where all the dots go for a view. */
 export function arrange(view: View, w: number, h: number, hint: string | null): Layout {
   const { item } = view;
@@ -543,6 +571,7 @@ export function arrange(view: View, w: number, h: number, hint: string | null): 
 
   let balls: Ball[] = [];
   let flow: Flow | undefined;
+  let photo: Rect | undefined;
   if (page === "work" && item) {
     picture(PROJECTS[at(PROJECTS, item)].number, box, everyone);
   } else if (page === "work" && !narrow && !preview) {
@@ -616,10 +645,44 @@ export function arrange(view: View, w: number, h: number, hint: string | null): 
       labels.push({ key: c.id, text: c.name, sub: narrow ? undefined : c.years, href: c.href, x, y: y - wide / 2 - (narrow ? 14 : 34), hit: box, clip });
     });
   } else if (page === "contact") {
-    picture("hi", box, everyone);
+    const area = narrow ? box : { ...box, h: box.h - 40 };
+    // "Hi." first, then a face, then the person, with every hour behind them
+    const across = Math.min(area.w, area.h / TALL) * (narrow ? 0.94 : 0.92);
+    const spot = { x: area.x + (area.w - across) / 2, y: area.y + (area.h - across * TALL) * (narrow ? 0.3 : 0.5), w: across, h: across * TALL };
+    if (hint === "face") {
+      const { dots, gap } = face(spot, N, rnd);
+      everyone.forEach((i) => put(i, dots[i % dots.length].x, dots[i % dots.length].y, gap * 1.15, dots[i % dots.length].c));
+    } else if (hint === "photo") photo = spot;
+    else picture("hi", area, everyone);
+    if (!narrow) {
+      const size = Math.min(area.w, area.h);
+      const x = area.x + area.w / 2;
+      labels.push({ key: "hi", text: "Say hi back", href: `mailto:${EMAIL}`, x, y: area.y + area.h + 32, hit: { x: x - size / 2, y: area.y, w: size, h: area.h } });
+    }
     // the last page wears a colour from every page before it
     const ramp = look.ramp!.map(rgb);
-    everyone.forEach((i) => {
+    if (photo) {
+      // a sun of hours behind the portrait, a few of them drifting off its edge
+      const r = across / 2;
+      const [cx, cy] = [photo.x + r, photo.y + photo.h - r];
+      const gap = Math.sqrt((Math.PI * r * r * 0.65) / N); // none in the middle, where they would not be seen
+      const light = lights(["hi"], matchMedia("(prefers-reduced-motion: reduce)").matches);
+      const own = everyone.map((i) => {
+        const far = i % 12 ? Math.sqrt(0.35 + 0.65 * rnd()) : 1 + rnd() ** 3 * 0.14;
+        const turn = rnd() * TAU;
+        const along = Math.min(0.999, Math.max(0, 0.5 + Math.cos(turn) * far * 0.5)) * (ramp.length - 1);
+        return { far, turn, c: mix(ramp[Math.floor(along)], ramp[Math.ceil(along)], along % 1) };
+      });
+      flow = (i, t, _, __, pointed) => {
+        light.follow(t, pointed);
+        const { far, turn, c } = own[i];
+        // the light runs out from the middle
+        const [glow, crest] = light.on(0, Math.min(1, far * 0.9));
+        const at = turn + t * 0.05;
+        const out = r * (far + 0.012 * Math.sin(t * 0.9 + turn * 3) + glow * 0.02 * light.drift(i, t));
+        put(i, cx + Math.cos(at) * out, cy + Math.sin(at) * out, gap * (1 + glow * 0.15), mix(c, [1, 1, 1], crest * 0.5));
+      };
+    } else if (hint !== "face") everyone.forEach((i) => {
       const along = Math.min(0.999, Math.max(0, (spots[i * 7] - box.x) / box.w + (rnd() - 0.5) * 0.12)) * (ramp.length - 1);
       spots.set(mix(ramp[Math.floor(along)], ramp[Math.ceil(along)], along % 1), i * 7 + 3);
     });
@@ -646,13 +709,22 @@ export function arrange(view: View, w: number, h: number, hint: string | null): 
 
   if (shown.length) {
     const home = spots.slice();
-    flow = (i, t) => {
+    const light = lights(["hi"], matchMedia("(prefers-reduced-motion: reduce)").matches);
+    flow = (i, t, _, __, hint) => {
       const { move, x, y, size } = shown[shownBy[i]];
       const [u, v] = move((home[i * 7] - x) / size, (home[i * 7 + 1] - y) / size, t);
       spots[i * 7] = x + u * size;
       spots[i * 7 + 1] = y + v * size;
+      if (page !== "contact") return;
+      // pointed at, the greeting lights up letter by letter
+      light.follow(t, hint);
+      const [glow, crest] = light.on(0, (home[i * 7] - x) / size + 0.5);
+      spots[i * 7 + 1] += glow * 5 * light.drift(i, t);
+      spots[i * 7 + 2] = home[i * 7 + 2] * (1 + glow * 0.2);
+      for (let c = 3; c < 6; c++) spots[i * 7 + c] = home[i * 7 + c] + (1 - home[i * 7 + c]) * (glow * 0.15 + crest * 0.5);
+      spots[i * 7 + 6] = light.rest(glow);
     };
   }
   // these say what their dots are, so single dots needn't
-  return { spots, labels, balls, flow, calm: page === "work" || page === "story" };
+  return { spots, labels, balls, flow, photo, calm: ["work", "story", "contact"].includes(page) };
 }

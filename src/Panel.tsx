@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { motion } from "framer-motion";
 import { CHAPTERS, DOTS, EMAIL, JOBS, LINKEDIN, PROJECTS, QUOTE, RESUME, SKILLS, STORY, TRUE_THINGS, plain, type Job } from "@/data";
 import type { View } from "@/views";
@@ -169,13 +169,38 @@ function Project({ id }: { id: string }) {
   );
 }
 
-const Links = () => (
-  <ul className="mt-6 flex flex-wrap gap-2">
-    <li><a href={`mailto:${EMAIL}`} className="chip chip-solid">{EMAIL}</a></li>
-    <li><a href={LINKEDIN} target="_blank" rel="noreferrer noopener" className="chip">LinkedIn</a></li>
-    <li><a href={RESUME} download className="chip">Resume</a></li>
-  </ul>
-);
+function Links() {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const wait = setTimeout(() => setCopied(false), 2000);
+    return () => clearTimeout(wait);
+  }, [copied]);
+  return (
+    <div className="mt-6 space-y-2">
+      <div className="flex gap-2">
+        <a href={`mailto:${EMAIL}`} className="chip chip-solid">{EMAIL}</a>
+        {/* for anyone whose browser has no mail app behind it */}
+        <button type="button" aria-label="Copy email address" onClick={() => navigator.clipboard?.writeText(EMAIL).then(() => setCopied(true), () => {})} title="Copy email address" className="chip w-11 justify-center !px-0">
+          <svg aria-hidden viewBox="0 0 24 24" className="h-[18px] w-[18px] fill-none stroke-current stroke-2" strokeLinecap="round" strokeLinejoin="round">
+            <path d={copied ? "M5 12.5l4.5 4.5L19 7.5" : "M10 8h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM4 14V6a2 2 0 0 1 2-2h8"} />
+          </svg>
+        </button>
+        <span role="status" className="sr-only">{copied && "Email address copied"}</span>
+      </div>
+      <div className="flex gap-2">
+        <a href={RESUME} download className="chip">Resume</a>
+        {/* LinkedIn's own logo and colours, from simple-icons. Leave it as it is. */}
+        <a href={LINKEDIN} target="_blank" rel="noreferrer noopener" aria-label="LinkedIn" title="LinkedIn" className="grid h-11 w-11 place-items-center">
+          <svg aria-hidden viewBox="0 0 24 24" className="h-8 w-8">
+            <path fill="#fff" d="M2 2h20v20H2z" />
+            <path fill="#0A66C2" d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433c-1.144 0-2.063-.926-2.063-2.065 0-1.138.92-2.063 2.063-2.063 1.14 0 2.064.925 2.064 2.063 0 1.139-.925 2.065-2.064 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z" />
+          </svg>
+        </a>
+      </div>
+    </div>
+  );
+}
 
 /** The whole site as plain reading, for anyone who would rather scroll. */
 function Everything() {
@@ -333,8 +358,9 @@ function content({ view: { page, item }, hint, onHint, wide, met }: Props) {
     case "contact":
       return (
         <>
-          <Title>The best products come from teams that travel well together.</Title>
+          <Title big>Hi, I’m Vinette.</Title>
           <Body>
+            <div className="[text-wrap:balance]"><Strong>The best products come from teams that travel well together.</Strong></div>
             <p>I&rsquo;m looking for my next product role. If AI that pays for itself belongs on your roadmap, my inbox is open.</p>
           </Body>
           <Links />
