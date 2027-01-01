@@ -1,31 +1,248 @@
-import Header from "@/components/Header";
-import Hero from "@/sections/Hero";
-import Story from "@/sections/Story";
-import Intro from "@/sections/Intro";
-import Experience from "@/sections/Experience";
-import Work from "@/sections/Work";
-import Skills from "@/sections/Skills";
-import Contact from "@/sections/Contact";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { AnimatePresence, MotionConfig, motion, useReducedMotion } from "framer-motion";
+import { DotField } from "@/DotField";
+import { Panel } from "@/Panel";
+import { arrange, isNarrow, homeShare, resultShare, stage } from "@/layout";
+import { NAV, anywhere, beside, href, parse, showing, theme, title, type View } from "@/views";
+import { EASE, cn } from "@/lib/utils";
+
+let toured = false;
+const go = (v: View) => (location.hash = href(v));
+
+function useView() {
+  const [view, setView] = useState(() => parse(location.hash));
+  useEffect(() => {
+    const onHash = () => setView(parse(location.hash));
+    addEventListener("hashchange", onHash);
+    return () => removeEventListener("hashchange", onHash);
+  }, []);
+  return view;
+}
+
+/** Window size, and a flag for when the web font lands so drawn letters are redone. */
+function useScreen() {
+  const [screen, setScreen] = useState(() => ({ w: innerWidth, h: innerHeight, font: false }));
+  useEffect(() => {
+    const read = () => setScreen((s) => ({ ...s, w: innerWidth, h: innerHeight }));
+    addEventListener("resize", read);
+    document.fonts.load("700 92px 'Instrument Sans'").then(() => setScreen((s) => ({ ...s, font: true })), () => {});
+    return () => removeEventListener("resize", read);
+  }, []);
+  return screen;
+}
+
+/** Wheel, arrow keys and sideways swipes all step to a neighbour. */
+function useSteps(view: View) {
+  const now = useRef(view);
+  now.current = view;
+  useEffect(() => {
+    let sum = 0;
+    let spent = false; // one step per gesture, however long the trackpad coasts
+    let rest = 0;
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || now.current.page === "everything") return;
+      const text = (e.target as Element).closest<HTMLElement>("[data-text]");
+      if (text && text.scrollHeight > text.clientHeight + 1) return;
+      clearTimeout(rest);
+      rest = window.setTimeout(() => ((sum = 0), (spent = false)), 180);
+      sum += Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+      if (spent || Math.abs(sum) < 50) return;
+      spent = true;
+      go(beside(now.current, sum > 0 ? 1 : -1));
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === "ArrowRight") go(beside(now.current, 1));
+      if (e.key === "ArrowLeft") go(beside(now.current, -1));
+      if (e.key === "Escape") go({ page: now.current.item ? now.current.page : "" });
+    };
+    let start: Touch | null = null;
+    const onDown = (e: TouchEvent) => (start = e.touches.length === 1 ? e.touches[0] : null);
+    const onUp = (e: TouchEvent) => {
+      if (!start || now.current.page === "everything") return;
+      const dx = e.changedTouches[0].clientX - start.clientX;
+      const dy = e.changedTouches[0].clientY - start.clientY;
+      if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 2) go(beside(now.current, dx < 0 ? 1 : -1));
+    };
+    addEventListener("wheel", onWheel, { passive: true });
+    addEventListener("keydown", onKey);
+    addEventListener("touchstart", onDown, { passive: true });
+    addEventListener("touchend", onUp);
+    return () => {
+      removeEventListener("wheel", onWheel);
+      removeEventListener("keydown", onKey);
+      removeEventListener("touchstart", onDown);
+      removeEventListener("touchend", onUp);
+    };
+  }, []);
+}
 
 export default function App() {
+  const view = useView();
+  const { w, h, font } = useScreen();
+  const still = useReducedMotion() ?? false;
+  useSteps(view);
+
+  const here = href(view);
+  const { page, item } = view;
+  // A skill or job being pointed at, which the dots then pick out.
+  const hints = !item && (page === "skills" || page === "experience");
+  const [hint, setHint] = useState<string | null>(null);
+  const colors = theme(showing(view, hint));
+  const layout = useMemo(() => arrange(view, w, h, hint), [here, w, h, font, hint]);
+
+  useEffect(() => {
+    setHint(null);
+    const name = title(view);
+    document.title = name ? `${name} · Vinette Sequeira` : "Vinette Sequeira, Product Manager";
+    document.querySelector("meta[name=theme-color]")?.setAttribute("content", colors.from);
+  }, [here]);
+
+  // Left alone, Home shows once what its dots can become.
+  const tour = useRef<number[]>([]);
+  const endTour = () => tour.current.splice(0).forEach(clearTimeout);
+  useEffect(() => {
+    if (page || still || toured) return;
+    tour.current = ["skills", "experience", "work", null].map((id, i) =>
+      window.setTimeout(() => {
+        toured = true;
+        setHint(id);
+      }, 3600 + i * 3200),
+    );
+    return endTour;
+  }, [page, still]);
+  const onHint = (id: string | null) => {
+    endTour();
+    setHint(id);
+  };
+
+  const narrow = isNarrow(w);
+  const box = stage(view, w, h);
+  const around = !narrow && (page === "" || page === "experience" || page === "work" || (page === "skills" && !item));
+  const top = page === "" ? h * (homeShare(h) + 0.05) : page === "work" && item ? h * resultShare(h) + 104 : 84;
+  const bottom = page === "experience" ? h * (item ? 0.5 : 0.54) : page === "work" && item ? 76 : 24;
+  const textBox: CSSProperties = around
+    ? { left: 40, right: 40, top, bottom }
+    : page === "skills" && !narrow
+      ? { left: w * 0.6, right: 40, top: 84, bottom: 84 }
+        : page === "everything"
+      ? { inset: narrow ? "64px 0 86px" : "84px 0 76px" }
+      : narrow
+        ? { left: 0, right: 0, top: box.y + box.h, bottom: 60 }
+        : { left: 40, width: Math.min(box.x - 64, 620), top: 84, bottom: 84 };
+
   return (
-    <div className="relative min-h-screen overflow-x-clip bg-paper text-ink">
-      <Header />
-      <main id="main" className="relative z-10">
-        <Hero />
-        <Story />
-        <Intro />
-        <Experience />
-        <Work />
-        <Skills />
-        <Contact />
-      </main>
-      <footer className="relative z-10 border-t border-ink/20 py-8 text-center font-mono text-xs uppercase tracking-[0.1em] text-ink-faint">
-        <p>Vinette Sequeira · 2026</p>
-        <p className="mt-1.5">
-          Built in Bengaluru. Currently looking for my next PM role.
-        </p>
-      </footer>
-    </div>
+    <MotionConfig reducedMotion="user" transition={{ duration: 0.6, ease: EASE }}>
+      <div
+        className={cn("backdrop fixed inset-0 overflow-hidden text-ink", colors.dark && "dark")}
+        style={{ "--from": colors.from, "--to": colors.to, "--spot": narrow ? colors.from : colors.to } as CSSProperties}
+      >
+        <DotField layout={layout} still={still} />
+
+        <header className="pointer-events-none fixed inset-x-0 top-0 z-20 grid h-16 grid-cols-[1fr_auto] items-center px-5 min-[900px]:grid-cols-[1fr_auto_1fr] text-[15px] font-medium min-[900px]:h-20 min-[900px]:px-10 [&>*]:pointer-events-auto">
+          <a href="#" className="justify-self-start py-3 font-semibold tracking-tight">
+            Vinette Sequeira
+          </a>
+          <nav
+            aria-label="Pages"
+            className="flex max-[899px]:fixed max-[899px]:inset-x-0 max-[899px]:bottom-0 max-[899px]:h-[60px] max-[899px]:items-center max-[899px]:justify-around max-[899px]:bg-[var(--spot)] max-[899px]:transition-colors max-[899px]:duration-1000 max-[899px]:px-1 max-[899px]:text-[13px]"
+          >
+            {NAV.map((n) => (
+              <a
+                key={n.id}
+                href={`#${n.id}`}
+                aria-current={page === n.id ? (item ? "true" : "page") : undefined}
+                className="relative px-2 py-3 min-[900px]:px-4"
+              >
+                {page === n.id && (
+                  <motion.span
+                    layoutId="here"
+                    aria-hidden
+                    className="absolute inset-x-0 inset-y-1.5 -z-10 rounded-full bg-ink/10 min-[900px]:inset-y-1"
+                  />
+                )}
+                {n.label}
+              </a>
+            ))}
+          </nav>
+          <a
+            href="#everything"
+            aria-current={page === "everything" ? "page" : undefined}
+            className="justify-self-end py-3 underline decoration-ink/40 underline-offset-4 hover:decoration-ink"
+          >
+            Read it as one page
+          </a>
+        </header>
+
+        <main>
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={here}
+              data-text
+              className={cn(
+                "thin-scroll soft-end fixed z-10 overflow-y-auto overscroll-contain",
+                // the picture shows through the gaps, so only the words catch the pointer
+                around && "pointer-events-none [&_:is(a,p)]:pointer-events-auto",
+              )}
+              style={textBox}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0, transition: { duration: 0.15 } }}
+            >
+              <Panel view={view} hint={hint} onHint={onHint} wide={!narrow} />
+            </motion.div>
+          </AnimatePresence>
+
+          {layout.labels.length > 0 && (
+            <nav aria-label={`${title(view)}: where to next`}>
+              {layout.labels.map((l, i) => (
+                <motion.a
+                  key={`${here} ${l.key}`}
+                  href={l.href}
+                  data-body={l.hit && ""}
+                  onPointerEnter={(e) => e.pointerType === "mouse" && hints && setHint(l.key)}
+                  onPointerLeave={() => hints && setHint(null)}
+                  onFocus={() => hints && setHint(l.key)}
+                  onBlur={() => hints && setHint(null)}
+                  className="group fixed z-10"
+                  style={l.hit ? { left: l.hit.x, top: l.hit.y, width: l.hit.w, height: l.hit.h } : { left: l.x, top: l.y }}
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  transition={{ duration: 0.5, delay: still ? 0 : 0.45 + i * 0.04 }}
+                >
+                  <span
+                    className={cn(
+                      "absolute w-max -translate-y-1/2 whitespace-pre font-semibold leading-[1.1] tracking-tight underline decoration-transparent decoration-2 underline-offset-4 transition-[text-decoration-color,opacity] duration-200 group-hover:decoration-current",
+                      l.side === "left" ? "-translate-x-full text-right" : l.side ? "text-left" : "-translate-x-1/2 text-center",
+                      narrow ? "text-[12.5px]" : "text-[19px]",
+                      l.pill && "rounded-full bg-paper px-3 py-1.5",
+                      l.faint && "opacity-60",
+                    )}
+                    style={{ left: l.x - (l.hit?.x ?? l.x), top: l.y - (l.hit?.y ?? l.y) }}
+                  >
+                    {l.text}
+                    {l.sub && <span className="mt-1 block text-[15px] font-normal tracking-normal text-ink-soft">{l.sub}</span>}
+                  </span>
+                </motion.a>
+              ))}
+            </nav>
+          )}
+        </main>
+
+        {page !== "" && page !== "everything" && !narrow && (
+          <div className="fixed bottom-0 right-0 z-10 flex h-20 items-center gap-2 px-10 text-[15px] font-medium">
+            <a href={href(beside(view, -1))} aria-label="Previous" className="chip bg-[var(--spot)] hover:bg-ink">
+              &larr;
+            </a>
+            <a href={href(beside(view, 1))} aria-label="Next" className="chip bg-[var(--spot)] hover:bg-ink">
+              &rarr;
+            </a>
+            <button type="button" onClick={() => go(anywhere(view))} className="chip bg-[var(--spot)] hover:bg-ink">
+              Take me anywhere
+            </button>
+          </div>
+        )}
+      </div>
+    </MotionConfig>
   );
 }

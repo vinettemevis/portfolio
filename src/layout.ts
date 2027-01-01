@@ -1,0 +1,573 @@
+import { DOTS, JOBS, PROJECTS, SKILLS } from "@/data";
+import { href, showing, theme, type Theme, type View } from "@/views";
+
+const N = DOTS.length;
+const TAU = Math.PI * 2;
+
+type Rect = { x: number; y: number; w: number; h: number };
+export type Label = {
+  key: string;
+  text: string;
+  sub?: string;
+  href: string;
+  x: number;
+  y: number;
+  side?: "left" | "right"; // text beside x, instead of centred on it
+  hit?: Rect; // the picture this names, which is clickable too
+  faint?: boolean;
+  pill?: boolean;
+};
+export type Layout = {
+  spots: Float32Array; // x, y, size, r, g, b, a per dot: where each one should end up
+  labels: Label[];
+  balls: Ball[]; // lava. Empty unless the page is molten
+  flow?: Flow; // moves one dot's spot, for pages that never sit still
+};
+/** `px` and `py` say where the pointer is, from -1 to 1. */
+export type Flow = (i: number, time: number, px: number, py: number) => void;
+
+/** A drifting ball. Balls near each other melt together. */
+export type Ball = {
+  x: number;
+  y: number;
+  r: number;
+  swayX: number;
+  swayY: number;
+  paceX: number;
+  paceY: number;
+  phase: number;
+  cx: number; // where it is right now; the engine fills these in
+  cy: number;
+};
+const ball = (x: number, y: number, r: number, swayX: number, swayY: number, paceX: number, paceY: number, phase: number): Ball =>
+  ({ x, y, r, swayX, swayY, paceX, paceY, phase, cx: x, cy: y });
+
+export const isNarrow = (w: number) => w < 900;
+
+/** How far down the dots reach on Home, and on a project page. Less on a short laptop, so the text fits. */
+export const homeShare = (h: number) => (h < 780 ? 0.51 : 0.55);
+export const resultShare = (h: number) => (h < 780 ? 0.3 : 0.4);
+
+/** Where the dots play. Text gets the left side, or the lower part on a phone. */
+export function stage({ page, item }: View, w: number, h: number): Rect {
+  if (isNarrow(w)) {
+    const share = page === "" ? 0.36 : page === "skills" || (page === "work" && !item) ? 0.58 : page === "work" ? 0.3 : 0.44;
+    return { x: 12, y: 64, w: w - 24, h: h * share - 64 };
+  }
+  if (page === "skills" && !item) return { x: 40, y: 76, w: w - 80, h: h - 100 }; // the middle, text around it
+  if (page === "skills") return { x: 0, y: 84, w: w * 0.56, h: h - 84 }; // the left, text on the right
+  if (page === "experience") return { x: 0, y: h * (item ? 0.5 : 0.46), w, h: h * (item ? 0.37 : 0.41) }; // edge to edge, text above
+  if (page === "") return { x: 0, y: 70, w, h: h * homeShare(h) - 70 }; // edge to edge, headline below
+  if (page === "work" && item) return { x: 40, y: 92, w: w - 80, h: h * resultShare(h) }; // the result, across the top
+  const x = page === "work" ? w * 0.54 : Math.max(w * 0.36, 430);
+  return { x, y: 84, w: w - x - 40, h: h - 84 - 84 };
+}
+
+const random = (seed: number) => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+/** "May 2019 to Oct 2019" to "2019". */
+const years = (dates: string) => [...new Set(dates.replace(/[A-Z][a-z]+ /g, "").split(" to "))].join(" to ");
+const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+
+const mix = (a: number[], b: number[], t: number) => a.map((v, k) => v + (b[k] - v) * t);
+const smooth = (a: number, b: number, x: number) => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+const everyone = DOTS.map((_, i) => i);
+const at = (list: { id: string }[], id?: string | null) => list.findIndex((x) => x.id === id);
+
+type Scene = { box: Rect; preview: boolean; narrow: boolean; hint: string | null; item?: string; colors: Theme; spots: Float32Array };
+
+/** Petals clockwise from the top, arranged so big and small ones balance. */
+const PETALS = ["quality", "ai", "specs", "data", "messaging", "pricing", "automation", "leading"];
+
+/**
+ * Skills: a flower. One petal per skill, one dot per hour, oldest hours at the
+ * heart. Opening a skill moves in close on its petal, with the jobs as bands.
+ */
+function bloom({ box, preview, narrow, hint, item, colors, spots }: Scene) {
+  const ramp = colors.ramp!.map(rgb);
+  const groups = SKILLS.map((_, k) => everyone.filter((i) => DOTS[i].skill === k));
+  const most = Math.max(...groups.map((g) => g.length));
+  const open = at(SKILLS, item);
+  const skill = open < 0 ? at(SKILLS, hint) : open;
+  const job = open < 0 ? at(JOBS, hint) : -1;
+  const cx = box.x + box.w * (open < 0 ? 0.5 : narrow ? 0.42 : 0.44);
+  const cy = box.y + box.h * (open < 0 ? (narrow ? 0.5 : 0.53) : 1.02);
+  const size = open < 0 ? Math.min(box.w * (narrow ? 0.365 : 0.5), box.h * (preview && !narrow ? 0.55 : 0.435)) : Math.min(box.h * 0.94, box.w * 1.1);
+  const petals = SKILLS.map((s, k) => {
+    const turn = PETALS.indexOf(s.id) - (open < 0 ? -0.5 : PETALS.indexOf(item!));
+    return {
+      angle: (turn / 8) * TAU - TAU / 4,
+      long: size * (k === open ? 1 : 0.74 + 0.26 * Math.sqrt(groups[k].length / most)),
+      lift: k === skill && open < 0 ? 0.1 : 0,
+    };
+  });
+  const girth = (u: number) => Math.sin(Math.PI * u ** 0.8) ** 0.75 * 0.33;
+
+  /** `u` runs from heart to tip, `s` from edge to edge. */
+  const place = (k: number, u: number, s: number, inner: number, t: number, px: number, py: number) => {
+    const { angle, long, lift } = petals[k];
+    const L = long * (1 + lift) * (inner ? 0.56 : 1);
+    const a = angle + (inner ? TAU / 16 : 0) + Math.sin(t * 0.5 + k * 1.3) * 0.025;
+    const across = s * girth(u) * L;
+    const along = u * L;
+    const x = Math.cos(a) * along - Math.sin(a) * across;
+    const y = Math.sin(a) * along + Math.cos(a) * across;
+    const curl = (inner ? 0.75 : 0.3) + Math.sin(t * 0.7 + k * 2.1) * 0.07;
+    const z = (u * u * curl + s * s * 0.1 * u) * L;
+    const near = 1 + z / (size * 5);
+    return [cx + (x + z * (px * 0.28)) * near, cy + (y * 0.96 - z * (0.2 - py * 0.24)) * near, z / L];
+  };
+
+  const U = new Float32Array(N);
+  const S = new Float32Array(N);
+  const inner = new Uint8Array(N);
+  const total = Array.from({ length: 200 }, (_, j) => girth(j / 200)).reduce((a, b) => a + b);
+  groups.forEach((dots) => {
+    for (const layer of [0, 1]) {
+      const mine = open < 0 ? dots.filter((_, n) => +(n % 4 === 0) === layer) : layer ? [] : dots;
+      let j = 0;
+      let sum = 0;
+      mine.forEach((i, n) => {
+        // walk towards the tip so that every part is equally full
+        const want = ((n + 0.5) / mine.length) * total;
+        while (j < 199 && sum + girth(j / 200) < want) sum += girth(j++ / 200);
+        U[i] = Math.min(1, (j + (want - sum) / (girth(j / 200) || 1)) / 200);
+        // dots line up in veins
+        const veins = Math.max(9, Math.round(Math.sqrt(mine.length) * 0.42));
+        S[i] = (Math.round(((n * 0.61803) % 1) * veins) / veins) * 2 - 1;
+        inner[i] = layer;
+      });
+    }
+  });
+
+  const grain = open < 0 ? Math.max(1.8, size * 0.0102) : Math.min(8, (size * 0.34) / Math.sqrt(groups[open].length));
+  // inside a petal each job is a band of its own colour, newest first
+  const bands = open < 0 ? [] : JOBS.map((j, k) => (SKILLS[open].proof[j.id] ? k : -1)).filter((k) => k >= 0).reverse();
+  const flow: Flow = (i, t, px, py) => {
+    const d = DOTS[i];
+    const [x, y, z] = place(d.skill, U[i], S[i], inner[i], t, px, py);
+    const tone = U[i] + (((i * 0.377) % 1) - 0.5) * 0.14;
+    const tip = open < 0 ? ramp[2] : ramp[1];
+    let c = tone < 0.35 ? mix(ramp[0], ramp[1], smooth(0.04, 0.35, tone)) : mix(ramp[1], tip, smooth(0.35, 1, tone));
+    if (bands.length > 1 && d.skill === open) c = ramp[1 + bands.indexOf(d.job)];
+    const off = (skill >= 0 && d.skill !== skill) || (job >= 0 && d.job !== job);
+    const shade = 0.86 + 0.14 * Math.abs(S[i]);
+    spots.set([x, y, (off ? Math.min(grain, 2.5) : grain) * (0.85 + z * 0.5), c[0] * shade, c[1] * shade, c[2] * shade, off ? (open < 0 ? 0.22 : 0.26) : 1], i * 7);
+  };
+
+  const labels: Label[] = [];
+  if (open < 0)
+    SKILLS.forEach((s, k) => {
+      const [tx, ty] = place(k, 1, 0, 0, 0, 0, 0);
+      const [mx, my] = place(k, 0.66, 0, 0, 0, 0, 0);
+      const a = petals[k].angle;
+      const reach = petals[k].long * 0.25;
+      labels.push({
+        key: s.id,
+        text: s.name,
+        href: href({ page: "skills", item: s.id }),
+        x: tx + Math.cos(a) * (narrow ? 36 : 62),
+        y: ty + Math.sin(a) * (narrow ? 20 : 48),
+        hit: { x: mx - reach, y: my - reach, w: reach * 2, h: reach * 2 },
+        faint: (skill >= 0 && k !== skill) || (job >= 0 && !s.proof[JOBS[job].id]),
+      });
+    });
+  else
+    JOBS.forEach((j, k) => {
+      const mine = groups[open].filter((i) => DOTS[i].job === k);
+      if (!mine.length) return;
+      const u = Math.min(0.9, U[mine[mine.length >> 1]]);
+      const [x, y] = place(open, u, 1, 0, 0, 0, 0);
+      labels.push({ key: j.id, text: j.org, sub: narrow ? undefined : years(j.dates), href: href({ page: "experience", item: j.id }), x: x + (narrow ? 14 : 42), y, side: "right" });
+    });
+  return { flow, labels };
+}
+
+/**
+ * Experience: a ribbon. Each column is one week, 40 hours tall, all the way
+ * from 2017. Opening a job travels along to it, and it comes apart into skills.
+ */
+function ribbon({ box, narrow, hint, item, colors, spots }: Scene) {
+  const tones = colors.dots.map(rgb);
+  const glint = rgb(colors.ramp![0]);
+  const open = at(JOBS, item);
+  const job = open < 0 ? at(JOBS, hint) : open;
+  const skill = open < 0 ? at(SKILLS, hint) : -1;
+  const starts = JOBS.map((_, k) => DOTS.findIndex((d) => d.job === k));
+  const ends = [...starts.slice(1), N];
+  const mid = box.y + box.h * (open < 0 ? (narrow ? 0.4 : 0.42) : 0.5);
+
+  /** `p` runs along the ribbon, `r` across it from -0.5 to 0.5. */
+  const silk = (p: number, r: number, tall: number, wave: number, twist: number, t: number, py: number) => {
+    const turn = p * twist + t * 0.35 + Math.sin(p * 4 - t * 0.25) * 0.8;
+    const lie = Math.cos(turn);
+    const y = Math.sin(p * 5.2 - t * 0.45) * wave + Math.sin(p * 11 + t * 0.3) * wave * 0.25 + py * wave * 0.3;
+    return [r * Math.sin(turn) * tall * 0.3, y + r * tall * lie, 0.5 + 0.5 * Math.sin(turn + r * 2.2)];
+  };
+  const paint = (i: number, x: number, y: number, size: number, shine: number, a: number) => {
+    const c = mix(tones[DOTS[i].job], glint, shine ** 2 * 0.6);
+    spots.set([x, y, size * (0.8 + shine * 0.4), c[0], c[1], c[2], a], i * 7);
+  };
+  const labels: Label[] = [];
+
+  if (open < 0) {
+    const cols = Math.ceil(N / 40);
+    const flow: Flow = (i, t, _, py) => {
+      const d = DOTS[i];
+      const p = Math.floor(i / 40) / cols;
+      const big = box.h * (0.62 + p * 0.26) * (d.job === job ? 1.12 : 1);
+      const [dx, dy, shine] = silk(p, (i % 40) / 39 - 0.5, big, box.h * (narrow ? 0.09 : 0.13), 9, t, py);
+      const off = (job >= 0 && d.job !== job) || (skill >= 0 && d.skill !== skill);
+      paint(i, box.x - 8 + p * (box.w + 16) + dx, mid + dy, Math.max(1.7, Math.min(4, box.w / 490)), shine, off ? 0.16 : 1);
+    };
+    JOBS.forEach((j, k) => {
+      const left = box.x + (starts[k] / N) * box.w;
+      const wide = ((ends[k] - starts[k]) / N) * box.w;
+      const text = j.org.length * (narrow ? 3.6 : 5.4) + 8; // half the name, kept on screen
+      labels.push({
+        key: j.id,
+        text: j.org,
+        sub: narrow ? undefined : years(j.dates),
+        href: href({ page: "experience", item: j.id }),
+        x: Math.min(box.x + box.w - text, Math.max(box.x + text, left + wide / 2)),
+        y: narrow ? box.y + box.h - (k === 1 ? 30 : 12) : Math.min(box.y + box.h + 16, innerHeight - 104), // clear of the buttons
+        hit: { x: left, y: box.y, w: wide, h: box.h },
+        faint: (job >= 0 && k !== job) || (skill >= 0 && !SKILLS[skill].proof[j.id]),
+      });
+    });
+    return { flow, labels };
+  }
+
+  const strands = SKILLS.map((s, k) => (s.proof[JOBS[open].id] ? k : -1)).filter((k) => k >= 0);
+  const own = ends[open] - starts[open];
+  const each = own / strands.length;
+  const rows = Math.max(6, Math.round(Math.sqrt(each / 9)));
+  const pitch = box.h / strands.length;
+  const end = narrow ? box.x + box.w * 0.7 : Math.min(box.w * 0.8, box.w - 240); // where names begin
+  const flow: Flow = (i, t, _, py) => {
+    const d = DOTS[i];
+    if (d.job !== open) {
+      // the rest of the ribbon waits off screen, on the side it belongs
+      const past = i < starts[open];
+      return paint(i, past ? -60 - ((i * 7) % 400) : box.w + 60 + ((i * 7) % 400), mid + ((i % 40) - 20) * 4, 2, 0, 0);
+    }
+    const s = strands.indexOf(d.skill);
+    const n = Math.floor((i - starts[open]) / strands.length);
+    const p = Math.floor(n / rows) / Math.ceil(each / rows);
+    const apart = smooth(0.12, 0.72, p);
+    const r = (n % rows) / (rows - 1) - 0.5;
+    const tall = Math.min(box.h * 0.5, pitch * (strands.length > 1 ? 1.1 : 0.9)) * (1 - apart * 0.35) + (1 - apart) * box.h * 0.16;
+    const [dx, dy, shine] = silk(p + s * 0.13 * (1 - apart * 0.5), r, tall, box.h * 0.15 * (1 - apart) + 3, 10, t, py);
+    const line = mid + (s - (strands.length - 1) / 2) * pitch * apart;
+    paint(i, box.x - 10 + p * (end - box.x) + dx, line + dy, narrow ? 2 : Math.min(6.5, 3.6 + 2600 / own), shine, 1);
+  };
+  strands.forEach((k, s) =>
+    labels.push({
+      key: SKILLS[k].id,
+      text: SKILLS[k].name.replace("\n", narrow ? "\n" : " "),
+      href: href({ page: "skills", item: SKILLS[k].id }),
+      x: end + (narrow ? 8 : 22),
+      y: mid + (s - (strands.length - 1) / 2) * pitch,
+      side: "right",
+    }),
+  );
+  return { flow, labels };
+}
+
+/** One picture per project, drawn in a 100 by 100 box. */
+const PICTURES: Record<string, (c: CanvasRenderingContext2D) => void> = {
+  recurring(c) {
+    // two arrows chasing each other
+    c.lineWidth = 15;
+    for (const turn of [0, Math.PI]) {
+      c.save();
+      c.translate(50, 50);
+      c.rotate(turn);
+      c.beginPath();
+      c.arc(0, 0, 34, 0.25, Math.PI - 0.45);
+      c.stroke();
+      c.translate(Math.cos(0.1) * 34, Math.sin(0.1) * 34);
+      c.beginPath();
+      c.moveTo(-17, 6);
+      c.lineTo(17, 6);
+      c.lineTo(0, -17);
+      c.fill();
+      c.restore();
+    }
+  },
+  coaching(c) {
+    // a voice
+    [18, 42, 70, 96, 60, 84, 48, 24].forEach((h, i) => c.fillRect(3 + i * 12.2, 50 - h / 2, 8.5, h));
+  },
+  credits(c) {
+    c.beginPath();
+    c.arc(50, 50, 46, 0, TAU);
+    c.fill();
+    c.globalCompositeOperation = "destination-out";
+    c.font = "600 74px 'Instrument Sans', sans-serif";
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    c.fillText("$", 50, 53);
+  },
+  trainer(c) {
+    // two people talking
+    c.roundRect(2, 8, 62, 38, 13);
+    c.roundRect(36, 54, 62, 38, 13);
+    c.fill();
+    c.beginPath();
+    c.moveTo(12, 40);
+    c.lineTo(8, 58);
+    c.lineTo(30, 44);
+    c.moveTo(88, 86);
+    c.lineTo(93, 104);
+    c.lineTo(70, 90);
+    c.fill();
+  },
+  autosync(c) {
+    // there and back
+    for (const turn of [0, Math.PI]) {
+      c.save();
+      c.translate(50, 50);
+      c.rotate(turn);
+      c.fillRect(-46, -29, 64, 15);
+      c.beginPath();
+      c.moveTo(16, -43);
+      c.lineTo(46, -21.5);
+      c.lineTo(16, 0);
+      c.fill();
+      c.restore();
+    }
+  },
+  "paid-ai"(c) {
+    // a spark
+    for (const [x, y, r] of [[42, 56, 42], [82, 20, 18]]) {
+      c.beginPath();
+      c.moveTo(x, y - r);
+      for (let i = 1; i <= 4; i++) {
+        const a = (i / 4) * TAU - TAU / 4;
+        c.quadraticCurveTo(x, y, x + Math.cos(a) * r, y + Math.sin(a) * r);
+      }
+      c.fill();
+    }
+  },
+  hi(c) {
+    c.font = "700 92px 'Instrument Sans', sans-serif";
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    c.fillText("Hi.", 50, 54);
+  },
+};
+
+/**
+ * How each picture moves, which is also what the project does. Takes a point
+ * with the middle at 0, 0 and edges at 0.5, and says where it is at `t`.
+ */
+const MOVES: Record<string, (u: number, v: number, t: number) => [number, number]> = {
+  recurring(u, v, t) {
+    // round and round
+    const c = Math.cos(t * 0.35);
+    const s = -Math.sin(t * 0.35);
+    return [u * c - v * s, u * s + v * c];
+  },
+  // a voice, talking
+  coaching: (u, v, t) => [u, v * (0.74 + 0.26 * Math.sin(t * 1.9 + Math.floor((u * 110 + 48) / 12.2) * 1.7))],
+  // a coin catching the light
+  credits: (u, v, t) => [u * Math.cos(Math.sin(t * 0.8) * 1.05), v],
+  trainer(u, v, t) {
+    // taking turns
+    const turn = Math.sin(t * 1.3 + (v > 0 && u > -0.16 ? Math.PI : 0));
+    return [u * (1 + turn * 0.025), v + turn * 0.025];
+  },
+  autosync: (u, v, t) => [u + Math.sin(t * 1.2) * (v < 0 ? 0.045 : -0.045), v],
+  "paid-ai"(u, v, t) {
+    // twinkling, out of step
+    const small = u > 0.1 && v < -0.1;
+    const [x, y] = small ? [0.29, -0.27] : [-0.07, 0.055];
+    const k = small ? 0.8 + 0.2 * Math.sin(t * 1.7) : 0.93 + 0.07 * Math.sin(t * 1.1 + 2);
+    return [x + (u - x) * k, y + (v - y) * k];
+  },
+  hi: (u, v, t) => [u, v + Math.sin(u * 6 - t * 1.5) * 0.022],
+};
+
+/**
+ * `n` points spread evenly over a picture, or over `name` written out if there
+ * is no such picture. Also says how far apart they sit, and the picture's height.
+ */
+function trace(name: string, box: Rect, n: number, rnd: () => number) {
+  const S = 220;
+  const canvas = document.createElement("canvas");
+  let c = canvas.getContext("2d")!;
+  const font = "700 118px 'Instrument Sans', sans-serif";
+  c.font = font;
+  const wide = PICTURES[name] ? 1 : (c.measureText(name).width + 12) / 110; // times its height
+  const W = Math.ceil(S * wide);
+  canvas.width = W;
+  canvas.height = S;
+  c = canvas.getContext("2d", { willReadFrequently: true })!;
+  c.scale(S / 110, S / 110);
+  c.translate(5, 5);
+  if (PICTURES[name]) PICTURES[name](c);
+  else {
+    c.font = font;
+    c.textBaseline = "alphabetic";
+    c.fillText(name, 0, 92);
+  }
+  const { data } = c.getImageData(0, 0, W, S);
+  const size = Math.min(box.w / wide, box.h);
+  // written words start where the sentence below them does
+  const left = PICTURES[name] ? box.x + (box.w - size) / 2 : box.x - size * 0.045;
+  const top = box.y + (box.h - size) / 2;
+  let filled = 0;
+  for (let i = 3; i < data.length; i += 4) filled += +(data[i] > 127);
+  const gap = Math.sqrt(((filled / (S * S)) * size * size) / n);
+  const points: number[][] = [];
+  for (let i = 1; points.length < n && i < n * 60; i++) {
+    const u = (i * 0.7548776662466927) % 1;
+    const v = (i * 0.5698402909980532) % 1;
+    if (data[(Math.floor(v * S) * W + Math.floor(u * W)) * 4 + 3] < 128) continue;
+    points.push([left + u * size * wide + (rnd() - 0.5) * gap * 0.35, top + v * size + (rnd() - 0.5) * gap * 0.35]);
+  }
+  return { points, gap, size };
+}
+
+/** Works out where all the dots go for a view. */
+export function arrange(view: View, w: number, h: number, hint: string | null): Layout {
+  const { item } = view;
+  // Home can wear another page's scene, without the names.
+  const page = view.page || hint || "";
+  const preview = page !== view.page;
+  const box = stage(view, w, h);
+  const narrow = isNarrow(w);
+  const rnd = random(11);
+  const look = theme(showing(view, hint));
+  const colors = look.dots.map(rgb);
+  const spots = new Float32Array(N * 7);
+  const labels: Label[] = [];
+
+  const put = (i: number, x: number, y: number, size: number, [r, g, b]: number[], a = 1) =>
+    spots.set([x, y, size, r, g, b, a], i * 7);
+
+  const floor = narrow ? h - 60 : h;
+  const sand = (i: number, count: number) => {
+    const x = rnd() * w;
+    const deep = ((count * 2.4) / w) * (1 + 0.35 * Math.sin((x / w) * 7 + 1) + 0.15 * Math.sin((x / w) * 19));
+    put(i, x, floor - Math.min(deep, narrow ? 26 : 62) * rnd(), 1.8, rgb(rnd() < 0.5 ? "#B8481A" : "#DE8A35"), 0.6);
+  };
+
+  const grains = narrow ? 1.9 : Math.max(2.6, Math.min(4.4, w / 390));
+
+  const shown: { move: (typeof MOVES)[string]; x: number; y: number; size: number }[] = [];
+  const shownBy = new Uint8Array(N);
+  const picture = (name: string, area: Rect, dots: number[]) => {
+    const { points, gap, size } = trace(name, area, dots.length, rnd);
+    shown.push({ move: MOVES[name] ?? MOVES.hi, x: area.x + area.w / 2, y: area.y + area.h / 2, size });
+    dots.forEach((i, n) => {
+      const [x, y] = points[n] ?? points[n % points.length];
+      shownBy[i] = shown.length - 1;
+      // mostly the newest job's colour, with the others as flecks
+      const c = rnd() < 0.85 ? 4 : DOTS[i].job;
+      put(i, x, y, Math.min(13, Math.max(1.2, gap * 0.86)), colors[c]);
+    });
+  };
+  if (page === "skills" || page === "experience") {
+    const scene = { box, preview, narrow, hint: preview ? null : hint, item, colors: look, spots };
+    const made = page === "skills" ? bloom(scene) : ribbon(scene);
+    return { spots, balls: [], ...made, labels: preview ? [] : made.labels };
+  }
+
+  let balls: Ball[] = [];
+  let flow: Flow | undefined;
+  if (page === "work" && item) {
+    picture(PROJECTS[at(PROJECTS, item)].number, box, everyone);
+  } else if (page === "work" && !narrow && !preview) {
+    picture(PROJECTS[Math.max(0, at(PROJECTS, hint))].id, box, everyone);
+  } else if (page === "work") {
+    const cols = preview ? (narrow ? 3 : 6) : 2;
+    const rows = PROJECTS.length / cols;
+    const cw = box.w / cols;
+    const ch = box.h / rows;
+    const under = preview ? 0 : 36; // room for the name
+    PROJECTS.forEach((p, k) => {
+      const area = { x: box.x + (k % cols) * cw + 10, y: box.y + Math.floor(k / cols) * ch, w: cw - 20, h: ch - under - 14 };
+      picture(p.id, area, everyone.filter((i) => i % PROJECTS.length === k));
+      if (!preview) labels.push({ key: p.id, text: p.name, href: href({ page, item: p.id }), x: area.x + area.w / 2, y: area.y + area.h + under / 2, hit: area });
+    });
+  } else if (page === "story") {
+    // The same ribbon as Experience, the long way round.
+    const road = (t: number) => ({
+      x: box.x + box.w * (0.5 - 0.4 * Math.cos(t * TAU * 1.5 + 0.7) * (1 - t * 0.25)),
+      y: box.y + box.h * (0.94 - t * 0.88),
+    });
+    // Even steps along the bends: one column is one week, as on Experience.
+    const steps = Array.from({ length: 601 }, (_, k) => road(k / 600));
+    const far = steps.map(() => 0);
+    for (let k = 1; k <= 600; k++) far[k] = far[k - 1] + Math.hypot(steps[k].x - steps[k - 1].x, steps[k].y - steps[k - 1].y);
+    const weeks = Math.ceil(N / 40);
+    let k = 1;
+    const rows = Array.from({ length: weeks }, (_, n) => {
+      const want = (n / (weeks - 1)) * far[600];
+      while (k < 600 && far[k] < want) k++;
+      const f = (want - far[k - 1]) / (far[k] - far[k - 1]);
+      const [a, b] = [steps[k - 1], steps[k]];
+      return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f };
+    });
+    const wide = Math.min(box.w, box.h) * 0.17;
+    const white = [1, 1, 1];
+    flow = (i, t) => {
+      const n = Math.floor(i / 40);
+      const row = rows[n];
+      const sway = Math.sin(n * 0.045 - t * 0.6);
+      const off = ((i % 40) / 39 - 0.5) * wide * (0.82 + 0.18 * sway) + Math.sin(n * 0.03 + t * 0.4) * wide * 0.07;
+      const shine = 0.5 + 0.5 * Math.sin(n * 0.045 - t * 0.6 + (i % 40) * 0.05);
+      put(i, row.x, row.y + off, // always upright, so bends fold like ribbon
+         narrow ? 1.7 : Math.max(2.6, w / 500), mix(colors[DOTS[i].job], white, shine ** 2 * 0.4));
+    };
+    let start = 0;
+    JOBS.forEach((j, k) => {
+      const count = DOTS.filter((d) => d.job === k).length;
+      const { x, y } = rows[Math.floor((start + count / 2) / 40)];
+      labels.push({ key: j.id, text: j.org, href: href({ page: "experience", item: j.id }), x, y, pill: true });
+      start += count;
+    });
+  } else if (page === "contact") {
+    picture("hi", box, everyone);
+    // the last page wears a colour from every page before it
+    const ramp = look.ramp!.map(rgb);
+    everyone.forEach((i) => {
+      const along = Math.min(0.999, Math.max(0, (spots[i * 7] - box.x) / box.w + (rnd() - 0.5) * 0.12)) * (ramp.length - 1);
+      spots.set(mix(ramp[Math.floor(along)], ramp[Math.ceil(along)], along % 1), i * 7 + 3);
+    });
+  } else if (page === "everything") {
+    everyone.forEach((i) => sand(i, N));
+  } else {
+    const pit = box;
+    const unit = Math.min(pit.w, pit.h);
+    const count = narrow ? 7 : 9;
+    balls = Array.from({ length: count }, (_, i) =>
+      ball(
+        pit.x + (narrow ? 0.2 + ((i * 3) % 7) / 10 : 0.08 + ((i * 4) % 9) * 0.105) * pit.w,
+        pit.y + pit.h / 2,
+        (narrow ? 0.1 + ((i * 0.37) % 1) * 0.07 : 0.13 + ((i * 0.37) % 1) * 0.11) * unit,
+        pit.w * 0.05,
+        pit.h * 0.3,
+        0.37,
+        0.2 + ((i * 0.61) % 1) * 0.2,
+        i * 2.1,
+      ),
+    );
+    everyone.forEach((i) => put(i, pit.x, pit.y, grains, colors[4]));
+  }
+
+  if (shown.length) {
+    const home = spots.slice();
+    flow = (i, t) => {
+      const { move, x, y, size } = shown[shownBy[i]];
+      const [u, v] = move((home[i * 7] - x) / size, (home[i * 7 + 1] - y) / size, t);
+      spots[i * 7] = x + u * size;
+      spots[i * 7 + 1] = y + v * size;
+    };
+  }
+  return { spots, labels, balls, flow };
+}
