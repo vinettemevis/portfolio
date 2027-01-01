@@ -61,7 +61,7 @@ const T: Record<string, Theme> = {
   cobalt: { from: "#1231B4", to: "#0A1A6B", dark: true, dots: ["#B9D0FF", "#FFD25E", "#8FE3D0", "#FFB3C6", "#FF6A3C"], ramp: ["#FFFFFF"] },
   // Work is fire, and each project is a different heat of it.
   ember: { from: "#EE6A35", to: "#F39350", dots: ["#6B1740", "#2A120A", "#FFE2A8", "#7A1E05", "#FFF6EA"] },
-  rust: { from: "#8E2207", to: "#C9461A", dark: true, dots: ["#FF9AA8", "#FFF6EA", "#FFB13B", "#FFDDB0", "#FFE7C7"] },
+  rust: { from: "#8E2207", to: "#BD4016", dark: true, dots: ["#FF9AA8", "#FFF6EA", "#FFB13B", "#FFDDB0", "#FFE7C7"] },
   coal: { from: "#1B0F0A", to: "#4A1B0C", dark: true, dots: ["#FF9AA8", "#FFF6EA", "#FFB13B", "#FFDDB0", "#FF5E22"] },
   amber: { from: "#F4B455", to: "#F09A45", dots: ["#7D2450", "#2A120A", "#FFF1D8", "#7A1E05", "#CF3509"] },
   cinder: { from: "#4B1206", to: "#7E220B", dark: true, dots: ["#FF9AA8", "#FFF6EA", "#FF7A3C", "#FFDDB0", "#FFB84A"] },
@@ -76,7 +76,7 @@ const PAGE: Record<string, keyof typeof T> = {
   work: "ember",
   story: "peach",
   contact: "plum",
-  everything: "cream",
+  everything: "peach", // where its first part, Story, starts
   "work/recurring": "ember",
   "work/paid-ai": "rust",
   "work/coaching": "coal",
@@ -107,6 +107,6 @@ export function opposite([r, g, b]: number[], { from, dark }: Theme) {
   return `hsl(${Math.round(hue)} 85% ${dark ? 70 : R * 0.3 + G * 0.59 + B * 0.11 > 0.75 ? 44 : 27}%)`;
 }
 
-/** What's on show: Home and Work try on the page being pointed at. */
+/** What's on show: Home and Work try on the page being pointed at, and the one-page version the part being read. */
 export const showing = (v: View, hint: string | null): View =>
-  v.item || !hint ? v : v.page === "" ? { page: hint } : v.page === "work" ? { page: "work", item: hint } : v;
+  v.item || !hint ? v : v.page === "" || v.page === "everything" ? { page: hint } : v.page === "work" ? { page: "work", item: hint } : v;

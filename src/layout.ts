@@ -542,10 +542,11 @@ export function arrange(view: View, w: number, h: number, hint: string | null): 
     spots.set([x, y, size, r, g, b, a], i * 7);
 
   const floor = narrow ? h - 60 : h;
+  const grit = look.dots.length ? look.dots : look.ramp!; // sand in the colours of the part being read
   const sand = (i: number, count: number) => {
     const x = rnd() * w;
     const deep = ((count * 2.4) / w) * (1 + 0.35 * Math.sin((x / w) * 7 + 1) + 0.15 * Math.sin((x / w) * 19));
-    put(i, x, floor - Math.min(deep, narrow ? 26 : 62) * rnd(), 1.8, rgb(rnd() < 0.5 ? "#B8481A" : "#DE8A35"), 0.6);
+    put(i, x, floor - Math.min(deep, narrow ? 26 : 62) * rnd(), 1.8, rgb(grit[Math.floor(rnd() * grit.length)]), 0.6);
   };
 
   const grains = narrow ? 1.9 : Math.max(2.6, Math.min(4.4, w / 390));

@@ -203,20 +203,42 @@ function Links() {
 }
 
 /** The whole site as plain reading, for anyone who would rather scroll. */
-function Everything() {
+function Everything({ onHint }: { onHint: Hint }) {
+  const ref = useRef<HTMLDivElement>(null);
+  // Each part wears its own page's colours while it's being read. The line that
+  // decides slides from the top of the window to the bottom, so the last part gets a turn.
+  useEffect(() => {
+    const box = ref.current!.closest("[data-text]")!;
+    let now = "story";
+    const read = () => {
+      const { top, height } = box.getBoundingClientRect();
+      const line = top + height * (box.scrollTop / Math.max(1, box.scrollHeight - box.clientHeight));
+      const part = [...ref.current!.querySelectorAll("[data-part]")].filter((s) => s.getBoundingClientRect().top <= line + 1).pop()?.getAttribute("data-part") ?? "story";
+      if (part !== now) onHint((now = part));
+    };
+    box.addEventListener("scroll", read, { passive: true });
+    return () => box.removeEventListener("scroll", read);
+  }, []);
   const part = "mt-20 grid gap-6 min-[900px]:grid-cols-[1fr_2fr]";
   const h2 = "text-[clamp(28px,3vw,44px)] font-semibold leading-none tracking-[-0.04em]";
   return (
-    <div className="mx-auto max-w-[1100px] pb-16">
+    <div ref={ref} className="mx-auto max-w-[1100px] pb-16">
       <Title big>Everything, top to bottom.</Title>
-      <section className={part}>
-        <h2 className={h2}>Story</h2>
+      <section data-part="story" className={part}>
+        <div>
+          <h2 className={h2}>Story</h2>
+          {/* the cut-out over a disc in Contact's gold and pink */}
+          <div className="relative mt-8 w-40 min-[900px]:w-56">
+            <div className="absolute inset-x-0 bottom-0 aspect-square rounded-full bg-gradient-to-r from-[#FFC83D] to-[#FF6FA0]" />
+            <img src="/vinette.webp" width={900} height={961} alt="Vinette, smiling at the camera" className="relative w-full" />
+          </div>
+        </div>
         <div className="max-w-[62ch] space-y-5 text-[17px] leading-relaxed text-ink-soft">
           {STORY.map((p) => <p key={p}>{p}</p>)}
           <ul className="space-y-1 pt-2">{TRUE_THINGS.map((t) => <li key={t}>{t}</li>)}</ul>
         </div>
       </section>
-      <section className={part}>
+      <section data-part="experience" className={part}>
         <h2 className={h2}>Experience</h2>
         <div className="max-w-[62ch] space-y-9 leading-relaxed text-ink-soft">
           {[...JOBS].reverse().map((j) => (
@@ -228,7 +250,7 @@ function Everything() {
           ))}
         </div>
       </section>
-      <section className={part}>
+      <section data-part="work" className={part}>
         <h2 className={h2}>Work</h2>
         <div className="max-w-[62ch] space-y-9 leading-relaxed text-ink-soft">
           {PROJECTS.map((p) => (
@@ -241,7 +263,7 @@ function Everything() {
           ))}
         </div>
       </section>
-      <section className={part}>
+      <section data-part="skills" className={part}>
         <h2 className={h2}>Skills</h2>
         <dl className="max-w-[62ch] space-y-4 leading-relaxed text-ink-soft">
           {SKILLS.map((s) => (
@@ -252,7 +274,7 @@ function Everything() {
           ))}
         </dl>
       </section>
-      <section className={part}>
+      <section data-part="contact" className={part}>
         <h2 className={h2}>Contact</h2>
         <div className="-mt-6"><Links /></div>
       </section>
@@ -317,7 +339,7 @@ function content({ view: { page, item }, hint, onHint, wide, met }: Props) {
                   onFocus={() => onHint(p.id)}
                   className={cn(
                     "block py-[0.07em] text-[min(4vw,8.2vh)] font-semibold leading-[1.02] tracking-[-0.045em] transition-opacity duration-500",
-                    p !== on && "opacity-60",
+                    p !== on && "opacity-70",
                   )}
                 >
                   {plain(p.name)}
@@ -403,7 +425,7 @@ function content({ view: { page, item }, hint, onHint, wide, met }: Props) {
 
 export function Panel(props: Props) {
   const { view, wide } = props;
-  if (view.page === "everything") return <div className="px-5 pt-6 min-[900px]:px-10"><Everything /></div>;
+  if (view.page === "everything") return <div className="px-5 pt-6 min-[900px]:px-10"><Everything onHint={props.onHint} /></div>;
   if (wide && (["", "work", "experience"].includes(view.page))) return <div className={view.page === "experience" ? "pt-4" : "h-full"}>{content(props)}</div>;
   // Centred on a wide screen, and still scrollable when it's taller than the space.
   return <div className="flex min-h-full flex-col px-5 pb-8 pt-4 min-[900px]:px-0 min-[900px]:pb-8 min-[900px]:pt-2"><div className="min-[900px]:my-auto">{content(props)}</div></div>;
