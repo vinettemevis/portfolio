@@ -1,6 +1,6 @@
 import { ALL_DOTS } from "@/dots/hours";
 import type { Scene, Setting } from "@/dots/types";
-import { TAU, clamp, spread } from "@/lib/math";
+import { TAU, clamp, mix, spread } from "@/lib/math";
 import { mixColors, type Rgb } from "@/theme/colors";
 
 type Blob = { x: number; y: number; radius: number };
@@ -11,13 +11,21 @@ const YELLOW: Rgb = [0.93, 0.64, 0.22];
 const lavaColor = (heat: number) =>
   heat < 0.3 ? mixColors(DARK, ORANGE, heat / 0.3) : mixColors(ORANGE, YELLOW, (heat - 0.3) / 0.7);
 
-const ANGLES = ALL_DOTS.map(() => Math.random() * TAU);
+/** The lava's edge is measured in this many directions from each blob. */
+const DIRECTIONS = 180;
+const COSINES = Array.from({ length: DIRECTIONS }, (_, i) => Math.cos((i / DIRECTIONS) * TAU));
+const SINES = Array.from({ length: DIRECTIONS }, (_, i) => Math.sin((i / DIRECTIONS) * TAU));
+
+const ANGLES = ALL_DOTS.map(() => Math.random() * DIRECTIONS);
 const DEPTHS = ALL_DOTS.map(() => Math.random());
 const STRAYS = ALL_DOTS.map(() => Math.random());
 
 /** How strongly the blobs pull at a point. Above 1 is inside the lava. */
-const pullAt = (blobs: Blob[], x: number, y: number) =>
-  blobs.reduce((sum, blob) => sum + blob.radius ** 2 / ((x - blob.x) ** 2 + (y - blob.y) ** 2 + 1), 0);
+function pullAt(blobs: Blob[], x: number, y: number) {
+  let pull = 0;
+  for (const blob of blobs) pull += blob.radius ** 2 / ((x - blob.x) ** 2 + (y - blob.y) ** 2 + 1);
+  return pull;
+}
 
 /** Walks out from a blob until the lava ends, and returns how far that is. */
 function distanceToEdge(blobs: Blob[], { x, y, radius }: Blob, dx: number, dy: number) {
@@ -54,11 +62,16 @@ export function homeScene({ box, width, narrow, jobColors, spots, place }: Setti
   return {
     animate: ({ time }) => {
       const blobs = drifting.map((blobAt) => blobAt(time));
+      const edges = blobs.map((blob) => COSINES.map((dx, i) => distanceToEdge(blobs, blob, dx, SINES[i])));
       return (dot) => {
         const blob = blobs[dot % blobs.length];
-        const dx = Math.cos(ANGLES[dot]);
-        const dy = Math.sin(ANGLES[dot]);
-        const distance = distanceToEdge(blobs, blob, dx, dy) * (Math.sqrt(DEPTHS[dot]) + STRAYS[dot] ** 3 * 0.12);
+        const edge = edges[dot % blobs.length];
+        const direction = Math.floor(ANGLES[dot]);
+        const next = (direction + 1) % DIRECTIONS;
+        const between = ANGLES[dot] - direction;
+        const dx = mix(COSINES[direction], COSINES[next], between);
+        const dy = mix(SINES[direction], SINES[next], between);
+        const distance = mix(edge[direction], edge[next], between) * (Math.sqrt(DEPTHS[dot]) + STRAYS[dot] ** 3 * 0.12);
         const x = blob.x + dx * distance;
         const y = blob.y + dy * distance;
         const heat = clamp((pullAt(blobs, x, y) - 1.2) / 3.5 + (STRAYS[dot] - 0.5) * 0.25, 0, 1);

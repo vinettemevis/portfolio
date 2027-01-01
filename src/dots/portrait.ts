@@ -8,6 +8,7 @@ export const PORTRAIT_ALT = "Vinette, smiling at the camera";
 export const PORTRAIT_ASPECT = 961 / 900;
 
 const portrait = new Image();
+portrait.fetchPriority = "low";
 
 /** Loads the photo once. Resolves when it can be drawn. */
 export function loadPortrait() {
