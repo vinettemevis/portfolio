@@ -14,7 +14,6 @@ export type Label = {
   y: number;
   side?: "left" | "right"; // text beside x, instead of centred on it
   hit?: Rect; // the picture this names, which is clickable too
-  faint?: boolean;
   pill?: boolean;
 };
 export type Layout = {
@@ -56,7 +55,10 @@ export function stage({ page, item }: View, w: number, h: number): Rect {
     return { x: 12, y: 64, w: w - 24, h: h * share - 64 };
   }
   if (page === "skills") return { x: w * (item ? 0.46 : 0.31), y: 84, w: w * (item ? 0.54 : 0.69) - 40, h: h - 84 - (item ? 0 : 84) };
-  if (page === "experience") return { x: 0, y: h * (item ? 0.5 : 0.46), w, h: h * (item ? 0.37 : 0.41) }; // edge to edge, text above
+  if (page === "experience") {
+    const y = h * (!item ? 0.43 : h < 780 ? 0.5 : 0.45);
+    return { x: 0, y, w, h: h - y - (item ? 120 : 156) };
+  } // edge to edge, text above
   if (page === "") return { x: 0, y: 70, w, h: h * homeShare(h) - 70 }; // edge to edge, headline below
   if (page === "work" && item) return { x: 40, y: 92, w: w - 80, h: h * resultShare(h) }; // the result, across the top
   const x = page === "work" ? w * 0.54 : Math.max(w * 0.36, 430);
@@ -75,7 +77,42 @@ const smooth = (a: number, b: number, x: number) => {
 const everyone = DOTS.map((_, i) => i);
 const at = (list: { id: string }[], id?: string | null) => list.findIndex((x) => x.id === id);
 
-type Scene = { box: Rect; preview: boolean; narrow: boolean; hint: string | null; item?: string; colors: Theme; spots: Float32Array };
+type Scene = { box: Rect; preview: boolean; narrow: boolean; item?: string; colors: Theme; spots: Float32Array };
+
+/**
+ * What pointing at something does to its dots. Light runs through them from one
+ * end to the other, they slide along their own lines behind it, and everything
+ * else dims. Nothing changes shape.
+ */
+function lights(ids: string[], still: boolean) {
+  const lit = ids.map(() => 0);
+  let hush = 0;
+  let before = -1;
+  return {
+    /** Call for every dot; does its work once per moment. */
+    follow(t: number, hint: string | null) {
+      if (!still && t === before) return;
+      const dt = before < 0 ? 0 : Math.min(0.1, t - before);
+      const go = (v: number, to: number, seconds: number) => (still ? to : v + Math.max(-dt / seconds, Math.min(dt / seconds, to - v)));
+      const on = ids.indexOf(hint ?? "");
+      before = t;
+      lit.forEach((v, k) => (lit[k] = go(v, +(k === on), k === on ? 1.1 : 0.9)));
+      hush = go(hush, +(on >= 0), 0.9);
+    },
+    /** How lit a dot is `u` of the way along, and how much of that is the passing crest. */
+    on(k: number, u: number) {
+      const edge = smooth(0, 1, lit[k]) * 1.6;
+      const glow = 1 - smooth(edge - 0.6, edge, u);
+      return [glow, 4 * glow * (1 - glow)];
+    },
+    /** -1 to 1, each dot at its own pace. */
+    drift(i: number, t: number) {
+      const own = (i * 0.61803) % 1;
+      return still ? 0 : Math.sin(t * (0.7 + own * 0.8) + own * 40);
+    },
+    rest: (glow: number) => 1 - 0.7 * smooth(0, 1, hush) * (1 - glow),
+  };
+}
 
 /** Petals clockwise from the top, arranged so big and small ones balance. */
 let opened = -1; // when the flower began to open; -1 means it is still shut
@@ -148,30 +185,14 @@ function bloom({ box, preview, narrow, item, colors, spots }: Scene) {
   const bands = open < 0 ? [] : JOBS.map((j, k) => (SKILLS[open].proof[j.id] ? k : -1)).filter((k) => k >= 0).reverse();
   // on arrival the petals open one after another
   const opens = open < 0 && !preview && !still;
-  // Pointing at a petal sends light from its heart to its tip, and its dots
-  // slide along their lines behind it. The other petals only dim.
-  const lit = SKILLS.map(() => 0);
-  let hush = 0; // how far the other petals have dimmed
-  let before = -1;
-  const light = (t: number, hint: string | null) => {
-    const dt = before < 0 ? 0 : Math.min(0.1, t - before);
-    const go = (v: number, to: number, seconds: number) => (still ? to : v + Math.max(-dt / seconds, Math.min(dt / seconds, to - v)));
-    const on = at(SKILLS, hint);
-    before = t;
-    lit.forEach((v, k) => (lit[k] = go(v, +(k === on), k === on ? 1.1 : 0.9)));
-    hush = go(hush, +(on >= 0), 0.9);
-  };
+  const light = lights(SKILLS.map((x) => x.id), still);
   const flow: Flow = (i, t, px, py, hint) => {
     const d = DOTS[i];
-    if (open < 0 && (still || t !== before)) light(t, hint);
+    if (open < 0) light.follow(t, hint);
     if (opens && opened < 0) opened = t;
     const grown = opens ? 0.12 + 0.88 * smooth(0, 0.9, t - opened - PETALS.indexOf(SKILLS[d.skill].id) * 0.11) : 1;
-    const edge = smooth(0, 1, lit[d.skill]) * 1.6;
-    const glow = open < 0 ? 1 - smooth(edge - 0.6, edge, U[i]) : 0; // 1 once the light has passed
-    const crest = 4 * glow * (1 - glow); // the light itself
-    // each dot slides along its own line, at its own pace, so the petal keeps its shape
-    const own = (i * 0.61803) % 1;
-    const slide = still ? 0 : glow * 0.05 * Math.sin(t * (0.7 + own * 0.8) + own * 40) * Math.sin(Math.PI * U[i]);
+    const [glow, crest] = open < 0 ? light.on(d.skill, U[i]) : [0, 0];
+    const slide = glow * 0.05 * light.drift(i, t) * Math.sin(Math.PI * U[i]);
     const [x, y, z] = place(d.skill, U[i] + slide, S[i], inner[i], t, px, py, grown);
     const tone = U[i] + (((i * 0.377) % 1) - 0.5) * 0.14;
     const tip = open < 0 ? ramp[2] : ramp[1];
@@ -184,7 +205,7 @@ function bloom({ box, preview, narrow, item, colors, spots }: Scene) {
       const shimmer = still ? 0 : glow * Math.max(0, Math.sin((U[i] - t * 0.3) * TAU)) ** 8;
       c = mix(c, [1, 0.94, 0.88], crest * 0.35 + shimmer * 0.2);
       size *= 1 + glow * 0.2 + crest * 0.15;
-      alpha = 1 - 0.7 * smooth(0, 1, hush) * (1 - glow);
+      alpha = light.rest(glow);
     } else if (d.skill !== open) {
       size = Math.min(grain, 2.5);
       alpha = 0.26;
@@ -225,38 +246,40 @@ function bloom({ box, preview, narrow, item, colors, spots }: Scene) {
  * Experience: a ribbon. Each column is one week, 40 hours tall, all the way
  * from 2017. Opening a job travels along to it, and it comes apart into skills.
  */
-function ribbon({ box, narrow, hint, item, colors, spots }: Scene) {
+function ribbon({ box, narrow, item, colors, spots }: Scene) {
   const tones = colors.dots.map(rgb);
   const glint = rgb(colors.ramp![0]);
   const open = at(JOBS, item);
-  const job = open < 0 ? at(JOBS, hint) : open;
-  const skill = open < 0 ? at(SKILLS, hint) : -1;
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const starts = JOBS.map((_, k) => DOTS.findIndex((d) => d.job === k));
   const ends = [...starts.slice(1), N];
   const mid = box.y + box.h * (open < 0 ? (narrow ? 0.4 : 0.42) : 0.5);
 
   /** `p` runs along the ribbon, `r` across it from -0.5 to 0.5. */
   const silk = (p: number, r: number, tall: number, wave: number, twist: number, t: number, py: number) => {
-    const turn = p * twist + t * 0.35 + Math.sin(p * 4 - t * 0.25) * 0.8;
+    const turn = p * twist + t * 0.18 + Math.sin(p * 4 - t * 0.12) * 0.8;
     const lie = Math.cos(turn);
-    const y = Math.sin(p * 5.2 - t * 0.45) * wave + Math.sin(p * 11 + t * 0.3) * wave * 0.25 + py * wave * 0.3;
+    const y = Math.sin(p * 5.2 - t * 0.22) * wave + Math.sin(p * 11 + t * 0.15) * wave * 0.25 + py * wave * 0.15;
     return [r * Math.sin(turn) * tall * 0.3, y + r * tall * lie, 0.5 + 0.5 * Math.sin(turn + r * 2.2)];
   };
-  const paint = (i: number, x: number, y: number, size: number, shine: number, a: number) => {
-    const c = mix(tones[DOTS[i].job], glint, shine ** 2 * 0.6);
-    spots.set([x, y, size * (0.8 + shine * 0.4), c[0], c[1], c[2], a], i * 7);
+  const paint = (i: number, x: number, y: number, size: number, shine: number, a: number, glow = 0, crest = 0) => {
+    const c = mix(tones[DOTS[i].job], glint, Math.min(1, shine ** 2 * 0.6 * (1 - glow * 0.5) + crest * 0.35));
+    spots.set([x, y, size * (0.8 + shine * 0.4) * (1 + glow * 0.15), c[0], c[1], c[2], a], i * 7);
   };
   const labels: Label[] = [];
 
   if (open < 0) {
     const cols = Math.ceil(N / 40);
-    const flow: Flow = (i, t, _, py) => {
-      const d = DOTS[i];
-      const p = Math.floor(i / 40) / cols;
-      const big = box.h * (0.62 + p * 0.26) * (d.job === job ? 1.12 : 1);
+    const light = lights(JOBS.map((j) => j.id), still);
+    const flow: Flow = (i, t, _, py, hint) => {
+      const k = DOTS[i].job;
+      light.follow(t, hint);
+      const u = (i - starts[k]) / (ends[k] - starts[k]); // how far through the job
+      const [glow, crest] = light.on(k, u);
+      const p = Math.floor(i / 40) / cols + (glow * 8 * light.drift(i, t) * Math.sin(Math.PI * u)) / box.w;
+      const big = box.h * (0.62 + p * 0.26) * (narrow ? 0.74 : 1);
       const [dx, dy, shine] = silk(p, (i % 40) / 39 - 0.5, big, box.h * (narrow ? 0.09 : 0.13), 9, t, py);
-      const off = (job >= 0 && d.job !== job) || (skill >= 0 && d.skill !== skill);
-      paint(i, box.x - 8 + p * (box.w + 16) + dx, mid + dy, Math.max(1.7, Math.min(4, box.w / 490)), shine, off ? 0.16 : 1);
+      paint(i, box.x - 8 + p * (box.w + 16) + dx, mid + dy, Math.max(1.7, Math.min(4, box.w / 490)), shine, light.rest(glow), glow, crest);
     };
     JOBS.forEach((j, k) => {
       const left = box.x + (starts[k] / N) * box.w;
@@ -268,12 +291,11 @@ function ribbon({ box, narrow, hint, item, colors, spots }: Scene) {
         sub: narrow ? undefined : years(j.dates),
         href: href({ page: "experience", item: j.id }),
         x: Math.min(box.x + box.w - text, Math.max(box.x + text, left + wide / 2)),
-        y: narrow ? box.y + box.h - (k === 1 ? 30 : 12) : Math.min(box.y + box.h + 16, innerHeight - 104), // clear of the buttons
+        y: narrow ? box.y + box.h - (k === 1 ? 30 : 12) : box.y + box.h + 22, // clear of the buttons
         hit: { x: left, y: box.y, w: wide, h: box.h },
-        faint: (job >= 0 && k !== job) || (skill >= 0 && !SKILLS[skill].proof[j.id]),
       });
     });
-    return { flow, labels };
+    return { flow, labels, calm: true };
   }
 
   const strands = SKILLS.map((s, k) => (s.proof[JOBS[open].id] ? k : -1)).filter((k) => k >= 0);
@@ -281,9 +303,11 @@ function ribbon({ box, narrow, hint, item, colors, spots }: Scene) {
   const each = own / strands.length;
   const rows = Math.max(6, Math.round(Math.sqrt(each / 9)));
   const pitch = box.h / strands.length;
-  const end = narrow ? box.x + box.w * 0.7 : Math.min(box.w * 0.8, box.w - 240); // where names begin
-  const flow: Flow = (i, t, _, py) => {
+  const end = narrow ? box.x + box.w * 0.7 : Math.min(box.w * 0.8, box.w - 254); // where names begin
+  const light = lights(strands.map((k) => SKILLS[k].id), still);
+  const flow: Flow = (i, t, _, py, hint) => {
     const d = DOTS[i];
+    light.follow(t, hint);
     if (d.job !== open) {
       // the rest of the ribbon waits off screen, on the side it belongs
       const past = i < starts[open];
@@ -291,13 +315,15 @@ function ribbon({ box, narrow, hint, item, colors, spots }: Scene) {
     }
     const s = strands.indexOf(d.skill);
     const n = Math.floor((i - starts[open]) / strands.length);
-    const p = Math.floor(n / rows) / Math.ceil(each / rows);
+    const u = n / each;
+    const [glow, crest] = light.on(s, u);
+    const p = Math.floor(n / rows) / Math.ceil(each / rows) + glow * 0.006 * light.drift(i, t) * Math.sin(Math.PI * u);
     const apart = smooth(0.12, 0.72, p);
     const r = (n % rows) / (rows - 1) - 0.5;
     const tall = Math.min(box.h * 0.5, pitch * (strands.length > 1 ? 1.1 : 0.9)) * (1 - apart * 0.35) + (1 - apart) * box.h * 0.16;
     const [dx, dy, shine] = silk(p + s * 0.13 * (1 - apart * 0.5), r, tall, box.h * 0.15 * (1 - apart) + 3, 10, t, py);
     const line = mid + (s - (strands.length - 1) / 2) * pitch * apart;
-    paint(i, box.x - 10 + p * (end - box.x) + dx, line + dy, narrow ? 2 : Math.min(6.5, 3.6 + 2600 / own), shine, 1);
+    paint(i, box.x - 10 + p * (end - box.x) + dx, line + dy, narrow ? 2 : Math.min(6.5, 3.6 + 2600 / own), shine, light.rest(glow), glow, crest);
   };
   strands.forEach((k, s) =>
     labels.push({
@@ -307,9 +333,10 @@ function ribbon({ box, narrow, hint, item, colors, spots }: Scene) {
       x: end + (narrow ? 8 : 22),
       y: mid + (s - (strands.length - 1) / 2) * pitch,
       side: "right",
+      hit: { x: box.w * 0.4, y: mid + (s - strands.length / 2) * pitch, w: box.x + box.w * 0.6, h: pitch },
     }),
   );
-  return { flow, labels };
+  return { flow, labels, calm: true };
 }
 
 /** One picture per project, drawn in a 100 by 100 box. */
@@ -509,7 +536,7 @@ export function arrange(view: View, w: number, h: number, hint: string | null): 
     });
   };
   if (page === "skills" || page === "experience") {
-    const scene = { box, preview, narrow, hint: preview ? null : hint, item, colors: look, spots };
+    const scene = { box, preview, narrow, item, colors: look, spots };
     const made = page === "skills" ? bloom(scene) : ribbon(scene);
     return { spots, balls: [], ...made, labels: preview ? [] : made.labels };
   }

@@ -87,7 +87,7 @@ export default function App() {
   const here = href(view);
   const { page, item } = view;
   // A skill or job being pointed at, which the dots then pick out.
-  const hints = !item && (page === "skills" || page === "experience");
+  const hints = page === "experience" || (page === "skills" && !item);
   const [hint, setHint] = useState<string | null>(null);
   // Letting go waits a moment, so crossing from one petal to the next doesn't blink.
   const letGo = useRef(0);
@@ -97,8 +97,8 @@ export default function App() {
     else letGo.current = window.setTimeout(() => setHint(null), 140);
   };
   const colors = theme(showing(view, hint));
-  // Skills stirs its own dots when pointed at, so its layout stays as it is.
-  const shape = page === "skills" ? null : hint;
+  // Skills and Experience stir their own dots when pointed at, so their layout stays as it is.
+  const shape = page === "skills" || page === "experience" ? null : hint;
   const layout = useMemo(() => arrange(view, w, h, shape), [here, w, h, font, shape]);
 
   useEffect(() => {
@@ -140,7 +140,7 @@ export default function App() {
   const box = stage(view, w, h);
   const around = !narrow && (page === "" || page === "experience" || page === "work");
   const top = page === "" ? h * (homeShare(h) + 0.05) : page === "work" && item ? h * resultShare(h) + 104 : 84;
-  const bottom = page === "experience" ? h * (item ? 0.5 : 0.54) : page === "work" && item ? 76 : 24;
+  const bottom = page === "experience" ? h - box.y : page === "work" && item ? 76 : 24;
   const textBox: CSSProperties = around
     ? { left: 40, right: 40, top, bottom }
     : page === "everything"
@@ -237,7 +237,7 @@ export default function App() {
                       l.side === "left" ? "-translate-x-full text-right" : l.side ? "text-left" : "-translate-x-1/2 text-center",
                       narrow ? "text-[12.5px]" : "text-[19px]",
                       l.pill && "rounded-full bg-paper px-3 py-1.5",
-                      (l.faint || (page === "skills" && hint && hint !== l.key)) && "opacity-60",
+                      hints && hint && hint !== l.key && "opacity-60",
                     )}
                     style={{ left: l.x - (l.hit?.x ?? l.x), top: l.y - (l.hit?.y ?? l.y) }}
                   >

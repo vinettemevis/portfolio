@@ -62,9 +62,18 @@ const Strong = ({ children, href }: { children: ReactNode; href?: string }) => {
 };
 
 type Hint = (id: string | null) => void;
+/** The words that change with whatever is being pointed at. Keeps its height, so nothing below it moves. */
+const Told = ({ by, children }: { by: string | null; children: ReactNode }) => (
+  <div className="mt-4 text-[16px] leading-relaxed text-ink-soft [text-wrap:balance] min-[900px]:mt-6 min-[900px]:min-h-[5.6em] min-[900px]:text-[20px] min-[900px]:leading-snug">
+    <motion.div key={by ?? ""} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.5 }}>
+      {children}
+    </motion.div>
+  </div>
+);
+
 type Link = { href: string; text: string };
 
-const Chips = ({ title, links, onHint }: { title: string; links: Link[]; onHint?: Hint }) =>
+const Chips = ({ title, links }: { title: string; links: Link[] }) =>
   links.length > 0 && (
     <div>
       <Strong>{title}</Strong>
@@ -74,10 +83,6 @@ const Chips = ({ title, links, onHint }: { title: string; links: Link[]; onHint?
             <a
               href={l.href}
               className="inline-block py-1.5 short:py-1 font-medium text-ink underline decoration-ink/25 underline-offset-4 hover:decoration-ink"
-              onPointerEnter={(e) => e.pointerType === "mouse" && onHint?.(l.href.split("/")[1])}
-              onPointerLeave={() => onHint?.(null)}
-              onFocus={() => onHint?.(l.href.split("/")[1])}
-              onBlur={() => onHint?.(null)}
             >
               {l.text}
             </a>
@@ -115,7 +120,8 @@ function Skill({ id }: { id: string }) {
   );
 }
 
-function Experience({ job }: { job: Job }) {
+function Experience({ job, hint }: { job: Job; hint: string | null }) {
+  const skill = SKILLS.find((s) => s.id === hint);
   return (
     <div className="min-[900px]:grid min-[900px]:grid-cols-2 min-[900px]:gap-16">
       <div>
@@ -128,10 +134,11 @@ function Experience({ job }: { job: Job }) {
         </Body>
       </div>
       <Body>
-        {job.points.map((p) => (
-          <p key={p}>{p}</p>
-        ))}
-        {job.id === "callhub" && <Chips title="What I shipped" links={projectLinks()} />}
+        {/* pointing at a strand says what the job had to do with that skill */}
+        <motion.div key={skill?.id ?? ""} className="space-y-4 short:space-y-2.5" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.5 }}>
+          {skill ? <div><Strong>{plain(skill.name)}</Strong><p>{skill.proof[job.id]}</p></div> : job.points.map((p) => <p key={p}>{p}</p>)}
+          {!skill && job.id === "callhub" && <p><Strong href="#work">See the six things I shipped</Strong></p>}
+        </motion.div>
       </Body>
     </div>
   );
@@ -231,34 +238,31 @@ function content({ view: { page, item }, hint, onHint, wide, met }: Props) {
   const skill = SKILLS.find((s) => s.id === hint);
   const job = JOBS.find((j) => j.id === hint);
   if (page === "skills" && item) return <Skill id={item} />;
-  if (page === "experience" && item) return <Experience job={JOBS.find((j) => j.id === item)!} />;
+  if (page === "experience" && item) return <Experience job={JOBS.find((j) => j.id === item)!} hint={hint} />;
   if (page === "work" && item) return <Project id={item} />;
   switch (page) {
     case "skills":
       return (
         <>
           <Title>Eight things I get hired for.</Title>
-          <div className="mt-4 text-[16px] leading-relaxed text-ink-soft [text-wrap:balance] min-[900px]:mt-6 min-[900px]:min-h-[5.6em] min-[900px]:text-[20px] min-[900px]:leading-snug">
-            <motion.div key={hint ?? ""} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.5 }}>
-              {skill ? <><Strong>{plain(skill.name)}</Strong><p>{skill.line}</p></> : met === SKILLS.length ? (
-                <><p>You&rsquo;ve seen all eight.</p><Strong href="#contact">Tell me what you&rsquo;re building</Strong></>
-              ) : (
-                <p>Each petal is a skill, each dot an hour of it. Pick one.</p>
-              )}
-            </motion.div>
-          </div>
+          <Told by={hint}>
+            {skill ? <><Strong>{plain(skill.name)}</Strong><p>{skill.line}</p></> : met === SKILLS.length ? (
+              <><p>You&rsquo;ve seen all eight.</p><Strong href="#contact">Tell me what you&rsquo;re building</Strong></>
+            ) : (
+              <p>Each petal is a skill, each dot an hour of it. Pick one.</p>
+            )}
+          </Told>
         </>
       );
     case "experience":
       return (
         <div className="min-[900px]:grid min-[900px]:grid-cols-2 min-[900px]:gap-12 min-[1200px]:grid-cols-[1.5fr_1fr]">
           <Title big accent={4}>Seven years breaking software, two building it.</Title>
-          <Body>
-            <p className="min-[900px]:min-h-[3.3em] short:min-h-0">
-              {job ? `${job.role}. ${job.what}.` : skill ? skill.line : "One ribbon, a column for every week since July 2017. It turns red where I moved into product."}
-            </p>
-            <Chips title="Find a skill in it" links={skillLinks(SKILLS.map((s) => s.id))} onHint={onHint} />
-          </Body>
+          <Told by={hint}>
+            {job ? <><Strong>{job.role}</Strong><p>{job.dates}. {job.points[0]}</p></> : (
+              <p>A column of dots for every week since July 2017. It turns red where I moved into product. Pick a job.</p>
+            )}
+          </Told>
         </div>
       );
     case "work": {
