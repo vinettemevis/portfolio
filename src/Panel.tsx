@@ -152,15 +152,18 @@ function Project({ id }: { id: string }) {
         <span className="sr-only">{p.number} </span>
         {p.means}
       </p>
-      <div className="mt-6 min-[900px]:mt-[3.5vh] short:mt-3 min-[900px]:grid min-[900px]:grid-cols-[1.25fr_1fr_1fr_1fr] min-[900px]:gap-10">
+      <div className="mt-6 min-[900px]:mt-[3.5vh] short:mt-3 min-[900px]:grid min-[900px]:grid-cols-[1.25fr_1fr_1fr_1fr] min-[900px]:grid-rows-[auto_1fr] min-[900px]:gap-x-10">
         <Title small>{plain(p.name)}</Title>
-        {[["The problem", p.problem], ["What I did", p.did], ["What changed", p.result]].map(([k, v], i) => (
-          <div key={k} className="mt-5 space-y-1 text-[16px] leading-relaxed text-ink-soft min-[900px]:mt-0 short:text-[15px] short:leading-normal">
+        {[["The problem", p.problem], ["What I did", p.did], ["What changed", p.result]].map(([k, v]) => (
+          <div key={k} className="mt-5 space-y-1 text-[16px] leading-relaxed text-ink-soft min-[900px]:row-span-2 min-[900px]:mt-0 min-[900px]:text-[17px] short:text-[15px] short:leading-normal">
             <Strong>{k}</Strong>
             <p>{v}</p>
-            {i === 2 && <div className="pt-3"><Chips title="Skills behind it" links={skillLinks(p.skills)} /></div>}
           </div>
         ))}
+        {/* last to read, but under the name where there's room */}
+        <div className="mt-5 text-[16px] min-[900px]:col-start-1 min-[900px]:row-start-2 short:mt-3 short:text-[15px]">
+          <Chips title="Skills behind it" links={skillLinks(p.skills)} />
+        </div>
       </div>
     </>
   );
@@ -277,8 +280,9 @@ function content({ view: { page, item }, hint, onHint, wide, met }: Props) {
         );
       const on = PROJECTS.find((p) => p.id === hint) ?? PROJECTS[0];
       return (
-        <div className="flex h-full flex-col justify-between pb-4 pt-5">
+        <div className="flex h-full flex-col pt-5">
           <Title small>Six things I shipped at CallHub.</Title>
+          <div className="my-auto">
           <ul className="w-max">
             {PROJECTS.map((p) => (
               <li key={p.id}>
@@ -287,8 +291,8 @@ function content({ view: { page, item }, hint, onHint, wide, met }: Props) {
                   onPointerEnter={(e) => e.pointerType === "mouse" && onHint(p.id)}
                   onFocus={() => onHint(p.id)}
                   className={cn(
-                    "block py-[0.07em] text-[min(4vw,8.2vh)] font-semibold leading-[1.02] tracking-[-0.045em] transition-[opacity,transform] duration-300",
-                    p === on ? "translate-x-3" : "opacity-60",
+                    "block py-[0.07em] text-[min(4vw,8.2vh)] font-semibold leading-[1.02] tracking-[-0.045em] transition-opacity duration-500",
+                    p !== on && "opacity-60",
                   )}
                 >
                   {plain(p.name)}
@@ -296,9 +300,12 @@ function content({ view: { page, item }, hint, onHint, wide, met }: Props) {
               </li>
             ))}
           </ul>
-          <p className="max-w-[46ch] pb-4 text-[17px] leading-relaxed text-ink-soft">
-            <span className="font-semibold text-ink">{on.number}</span> {on.means}
-          </p>
+          <Told by={on.id}>
+            <p className="max-w-[24em]">
+              <span className="text-[1.6em] font-semibold tracking-tight text-ink">{on.number}</span> {on.means}
+            </p>
+          </Told>
+          </div>
         </div>
       );
     }

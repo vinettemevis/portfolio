@@ -10,7 +10,7 @@ export const NAV = [
 
 const NAMES: Record<string, { id: string; name: string }[]> = {
   skills: SKILLS,
-  experience: JOBS.map((j) => ({ id: j.id, name: j.org })).reverse(),
+  experience: JOBS.map((j) => ({ id: j.id, name: j.org })), // as the ribbon runs, oldest first
   work: PROJECTS,
 };
 

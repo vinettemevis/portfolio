@@ -546,7 +546,12 @@ export function arrange(view: View, w: number, h: number, hint: string | null): 
   if (page === "work" && item) {
     picture(PROJECTS[at(PROJECTS, item)].number, box, everyone);
   } else if (page === "work" && !narrow && !preview) {
-    picture(PROJECTS[Math.max(0, at(PROJECTS, hint))].id, box, everyone);
+    const p = PROJECTS[Math.max(0, at(PROJECTS, hint))];
+    const area = { ...box, h: box.h - 50 }; // room for the words under it
+    const size = Math.min(area.w, area.h);
+    const [x, y] = [area.x + area.w / 2, area.y + area.h / 2];
+    picture(p.id, area, everyone);
+    labels.push({ key: "open", text: "See how I did it", href: href({ page, item: p.id }), x, y: y + size / 2 + 24, hit: { x: x - size / 2, y: y - size / 2, w: size, h: size } });
   } else if (page === "work") {
     const cols = preview ? (narrow ? 3 : 6) : 2;
     const rows = PROJECTS.length / cols;
@@ -633,5 +638,6 @@ export function arrange(view: View, w: number, h: number, hint: string | null): 
       spots[i * 7 + 1] = y + v * size;
     };
   }
-  return { spots, labels, balls, flow };
+  // a project is one job's work, so its dots don't name other hours
+  return { spots, labels, balls, flow, calm: page === "work" };
 }

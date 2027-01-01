@@ -90,11 +90,12 @@ export default function App() {
   const hints = page === "experience" || (page === "skills" && !item);
   const [hint, setHint] = useState<string | null>(null);
   // Letting go waits a moment, so crossing from one petal to the next doesn't blink.
+  // So does trying on a whole page, so running down a list doesn't flash through them all.
   const letGo = useRef(0);
   const point = (key: string | null) => {
     clearTimeout(letGo.current);
-    if (key) setHint(key);
-    else letGo.current = window.setTimeout(() => setHint(null), 140);
+    if (key && hints) setHint(key);
+    else letGo.current = window.setTimeout(() => setHint(key), key ? 90 : 140);
   };
   const colors = theme(showing(view, hint));
   // Skills and Experience stir their own dots when pointed at, so their layout stays as it is.
@@ -133,7 +134,7 @@ export default function App() {
   }, [page, still]);
   const onHint = (id: string | null) => {
     endTour();
-    setHint(id);
+    point(id);
   };
 
   const narrow = isNarrow(w);
