@@ -18,7 +18,7 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* Registered so the background can fade between pages. */
+/* Registered as colours, so the background can fade. */
 @property --from {
   syntax: "<color>";
   inherits: false;
@@ -47,12 +47,12 @@ body {
   @apply border-ink bg-ink text-paper hover:bg-transparent hover:text-ink;
 }
 
-/* text fades out at the bottom edge instead of being sliced */
+/* Fades text out at the bottom edge. */
 .soft-end {
   mask-image: linear-gradient(black calc(100% - 28px), transparent);
 }
 
-/* A ball is the pointer (Ball.tsx), except on words and buttons. */
+/* Hides the pointer behind the ball (components/Cursor.tsx), except on text and buttons. */
 .balled,
 .balled [data-body] {
   cursor: none;
