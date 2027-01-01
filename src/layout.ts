@@ -649,12 +649,13 @@ export function arrange(view: View, w: number, h: number, hint: string | null): 
     // "Hi." first, then a face, then the person, with every hour behind them
     const across = Math.min(area.w, area.h / TALL) * (narrow ? 0.94 : 0.92);
     const spot = { x: area.x + (area.w - across) / 2, y: area.y + (area.h - across * TALL) * (narrow ? 0.3 : 0.5), w: across, h: across * TALL };
-    if (hint === "face") {
+    const act = preview && PORTRAIT.naturalWidth ? "face" : hint;
+    if (act === "face") {
       const { dots, gap } = face(spot, N, rnd);
       everyone.forEach((i) => put(i, dots[i % dots.length].x, dots[i % dots.length].y, gap * 1.15, dots[i % dots.length].c));
-    } else if (hint === "photo") photo = spot;
+    } else if (act === "photo") photo = spot;
     else picture("hi", area, everyone);
-    if (!narrow) {
+    if (!narrow && !preview) {
       const size = Math.min(area.w, area.h);
       const x = area.x + area.w / 2;
       labels.push({ key: "hi", text: "Say hi back", href: `mailto:${EMAIL}`, x, y: area.y + area.h + 32, hit: { x: x - size / 2, y: area.y, w: size, h: area.h } });
@@ -682,7 +683,7 @@ export function arrange(view: View, w: number, h: number, hint: string | null): 
         const out = r * (far + 0.012 * Math.sin(t * 0.9 + turn * 3) + glow * 0.02 * light.drift(i, t));
         put(i, cx + Math.cos(at) * out, cy + Math.sin(at) * out, gap * (1 + glow * 0.15), mix(c, [1, 1, 1], crest * 0.5));
       };
-    } else if (hint !== "face") everyone.forEach((i) => {
+    } else if (act !== "face") everyone.forEach((i) => {
       const along = Math.min(0.999, Math.max(0, (spots[i * 7] - box.x) / box.w + (rnd() - 0.5) * 0.12)) * (ramp.length - 1);
       spots.set(mix(ramp[Math.floor(along)], ramp[Math.ceil(along)], along % 1), i * 7 + 3);
     });
@@ -701,7 +702,7 @@ export function arrange(view: View, w: number, h: number, hint: string | null): 
         pit.h * 0.3,
         0.37,
         0.2 + ((i * 0.61) % 1) * 0.2,
-        i * 2.1,
+        ((i * i * 0.37 + i * 0.61) % 1) * TAU, // uneven, or the blobs repeat like wallpaper
       ),
     );
     everyone.forEach((i) => put(i, pit.x, pit.y, grains, colors[4]));

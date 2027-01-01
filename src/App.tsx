@@ -146,7 +146,7 @@ export default function App() {
   const endTour = () => tour.current.splice(0).forEach(clearTimeout);
   useEffect(() => {
     if (page || still || toured) return;
-    tour.current = ["skills", "experience", "work", null].map((id, i) =>
+    tour.current = ["skills", "experience", "work", "contact", null].map((id, i) =>
       window.setTimeout(() => {
         toured = true;
         setHint(id);
@@ -154,6 +154,11 @@ export default function App() {
     );
     return endTour;
   }, [page, still]);
+  // "One person" draws the portrait, so Contact needn't introduce it again.
+  useEffect(() => {
+    if (!page) PORTRAIT.src ||= "/vinette.webp";
+    if (!page && hint === "contact") introduced = true;
+  }, [page, hint]);
   const onHint = (id: string | null) => {
     endTour();
     point(id);

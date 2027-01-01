@@ -50,7 +50,7 @@ const Body = ({ children }: { children: ReactNode }) => (
 const Key = ({ children }: { children: ReactNode }) => <p className="text-[15px]">{children}</p>;
 
 /** Three ways into the same dots. Pointing at one tries it on. */
-const DOORS = [["skills", "Eight skills"], ["experience", "Five jobs"], ["work", "Six projects"]];
+const DOORS = [["skills", "Eight skills"], ["experience", "Five jobs"], ["work", "Six projects"], ["contact", "One person"]];
 
 const Strong = ({ children, href }: { children: ReactNode; href?: string }) => {
   const Tag = href ? "a" : "p";
@@ -375,7 +375,7 @@ function content({ view: { page, item }, hint, onHint, wide, met }: Props) {
               I&rsquo;m a product manager at CallHub in Bengaluru. These {hours(DOTS.length)} dots are every hour
               I&rsquo;ve worked since July 2017, give or take. See what they became:
             </p>
-            <ul className="mt-4 flex gap-x-5 min-[900px]:mt-0 min-[900px]:gap-x-9">
+            <ul className="mt-4 flex flex-wrap justify-between gap-x-2.5 min-[900px]:mt-0 min-[900px]:flex-nowrap min-[900px]:gap-x-[2.2vw]">
               {DOORS.map(([id, text]) => (
                 <li key={id}>
                   <a
@@ -385,8 +385,9 @@ function content({ view: { page, item }, hint, onHint, wide, met }: Props) {
                     onFocus={() => onHint(id)}
                     onBlur={() => onHint(null)}
                     className={cn(
-                      "block whitespace-nowrap py-2 text-[17px] font-semibold tracking-tight underline decoration-2 underline-offset-[6px] transition-colors duration-300 min-[900px]:text-[clamp(20px,2vw,32px)]",
+                      "block whitespace-nowrap py-2 text-[15px] font-semibold tracking-tight underline decoration-2 underline-offset-[6px] transition-[opacity,text-decoration-color] duration-500 min-[900px]:text-[clamp(20px,2vw,32px)]",
                       hint === id ? "decoration-ink" : "decoration-ink/25",
+                      hint && hint !== id && "opacity-60",
                     )}
                   >
                     {text}
